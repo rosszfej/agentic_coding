@@ -1,6 +1,6 @@
 # ac2 — Agentic Coding Workflow · Specification
 
-Version: 0.1 (draft) · Date: 2026-12-01 · Status: ready for implementation
+Version: 0.2 (draft) · Date: 2026-12-01 · Status: ready for implementation
 
 ---
 
@@ -135,31 +135,42 @@ The Orchestrator **cannot** write files or run commands. Everything that changes
 
 ### 4.3 Sub-agent runs (ac2-runner)
 1. Run manager builds a `RunRequest` (zod schema in `packages/shared`): agent, kind, task text, role skill content, attached library skills, model, maxTurns, allowedTools, write policy, timeout, credentials mode.
-2. Before the run, the server materialises attached library skills into `/workspace/.claude/skills/<name>/SKILL.md` (that path is in the generated project's `.gitignore`).
-3. Server starts `docker exec ac2-ws-<id> node /opt/ac2-runner/index.js`, writes the `RunRequest` JSON to stdin. Credentials are passed as exec env vars, never written to disk in the container.
+2. Before the run, the server **deletes and recreates** `/workspace/.claude/` and materialises attached library skills into `/workspace/.claude/skills/<name>/SKILL.md` (that path is in the generated project's `.gitignore`). Nothing an earlier run left there (settings, hooks, skills) survives.
+3. Server starts `docker exec ac2-ws-<id> node /opt/ac2-runner/index.js`, writes the `RunRequest` JSON to stdin. The real LLM credential **never enters the container**: the exec env holds only a random per-run token and `ANTHROPIC_BASE_URL` pointing at the ac2 proxy (§4.6), which swaps the token for the real credential.
 4. Runner calls `query()` with:
    - `cwd: "/workspace"`
    - `systemPrompt: { type: "preset", preset: "claude_code", append: <role skill body> }`
    - `settingSources: ["project"]` (so library skills are discoverable)
    - `model`, `maxTurns`, `allowedTools` from agent settings
-   - `permissionMode: "acceptEdits"` plus a `PreToolUse` hook / `canUseTool` callback enforcing the **write policy** (§5.3).
+   - `permissionMode: "dontAsk"` (tools not in `allowedTools` are refused, nothing ever prompts) plus a `PreToolUse` hook enforcing the **write policy** and the Bash deny list (§5.3). It must be a hook, not `canUseTool`: allow rules skip the callback, a hook deny always applies.
 5. Runner streams every SDK message as one NDJSON line on stdout (`{type, runId, ts, payload}`); the server stores them (`run_events`) and forwards them over WebSocket.
 6. At the end the runner extracts the fenced ` ```ac2-report ` block from the final assistant message, validates it (zod). If missing/invalid it does **one** follow-up turn asking the agent to output a valid report; if still invalid → Report `{status:"failed", summary:"invalid report"}`.
-7. On success the runner commits: `git add -A && git commit -m "[<agent>] <report.summary first line>"` (author `ac2-<agent>`). The commit hash is stored with the run.
-8. Timeout (default 30 min) or user **Stop** → server kills the exec; Report `{status:"failed", summary:"stopped|timeout"}`.
+7. **Post-run policy check:** the runner lists every path changed since the last commit (`git status --porcelain`) and checks it against the agent's write policy. This catches writes made through Bash, which the hook cannot see. Violating paths are restored to the last commit (untracked ones deleted), listed in `report.policyViolations`, and emitted as denied-write events.
+8. On success the runner commits with git hooks disabled: `git add -A && git -c core.hooksPath=/dev/null commit -m "[<agent>] <report.summary first line>"` (author `ac2-<agent>`). The commit hash is stored with the run.
+9. Timeout (default 30 min) or user **Stop** → server kills the exec; Report `{status:"failed", summary:"stopped|timeout"}`.
 
 ### 4.4 Workspace container
 - Created when the project is created; started on demand; stopped after 30 min idle.
 - Image `ac2-workspace` built from `docker/workspace.Dockerfile`: Node 22, pnpm, git, Playwright with Chromium + system deps, the runner, the Agent SDK.
 - Mounts: **only** `projects/<slug>` → `/workspace`. No docker socket, no host home.
-- Runs as non-root user `ac2` (uid matched to host user to keep file ownership sane).
+- Runs as non-root user `ac2` (uid matched to host user to keep file ownership sane). Every `docker exec` uses this user.
+- Hardening: `no-new-privileges`, all capabilities dropped except the ones the entrypoint needs to set up the firewall; processes of user `ac2` hold none.
 - Limits (configurable): 2 CPUs, 4 GB RAM, pids 512.
-- Network: on (npm install needs it).
+- Network: **egress only through the ac2 proxy** (§4.6). The entrypoint (root) installs firewall rules that allow loopback and outbound traffic to the proxy port only, then drops to `ac2`, which cannot change them. `HTTP_PROXY`/`HTTPS_PROXY` point at the proxy, `NO_PROXY=localhost,127.0.0.1`. The ac2 API port is therefore not reachable from the container.
 - Preview: container port 5173 (and 3000) published to a free host port on 127.0.0.1; the UI shows it in an iframe.
 
 ### 4.5 Concurrency
 - Multiple projects may run at the same time.
 - Global cap `maxConcurrentRuns` (default 4) across all projects; per-project cap `maxParallelAgents` (default 3). Excess runs queue (FIFO) and the UI shows them as *queued*.
+- Runaway cap: at most `maxRunsPerUserMessage` (default 25) delegations per user chat message. When reached, `delegate` returns `{ status:"limit_reached" }` and the Orchestrator must report to the user.
+
+### 4.6 ac2 proxy (LLM credentials + egress)
+A small proxy inside the ac2 server process on its own port (`AC2_PROXY_PORT`, default 4311), reachable from workspace containers via `host.docker.internal`. It is the only thing a container can reach.
+
+- **LLM route:** accepts Anthropic API requests authenticated with a per-run token (valid only while that Run is active), replaces it with the real credential of the active mode (§8) and forwards to `api.anthropic.com`.
+- **Forward proxy route (HTTP CONNECT):** allows only domains on the **egress allowlist** (global setting, default `registry.npmjs.org`); everything else is refused. Playwright browsers are baked into the image, so no download domain is needed.
+- Every request (run id if known, domain, allowed/denied) is logged; denied requests appear in the Activity tab.
+- Fails closed: if the proxy is down, the container has no network.
 
 ---
 
@@ -200,7 +211,9 @@ Glob allow-lists per agent; any `Write`/`Edit`/`MultiEdit`/`NotebookEdit` outsid
 | Coder | everything except the right column | `tests/**`, `docs/SPEC.md`, `docs/TEST_PLAN.md`, `docs/reports/**` |
 | Tester | `docs/reports/**` | everything else |
 
-The glob allow-lists cover the edit tools only; a Bash command can still write anywhere in `/workspace`. As a second line of defence the Tester checks on every run that `tests/**` and `docs/TEST_PLAN.md` were only committed by `ac2-test_writer`.
+**Always denied, for every agent, not editable:** `.claude/**`, `CLAUDE.md`, `.mcp.json`, `.git/**`. These files configure the agents themselves, so an agent must not be able to change what the next run loads.
+
+Enforcement has two layers. The `PreToolUse` hook denies the edit tools up front; it cannot see Bash, which can still write anywhere in `/workspace` during a run. The post-run check (§4.3 step 7) therefore reverts every out-of-policy change before the commit. As a further line of defence the Tester checks on every run that `tests/**` and `docs/TEST_PLAN.md` were only committed by `ac2-test_writer`. The Bash deny list is a convenience against accidents only; the real boundary is the container and its firewall.
 
 Paths outside `/workspace` (e.g. `/tmp` for scratch scripts) are writable for all sub-agents; they are not persisted.
 
@@ -222,6 +235,7 @@ type Report = {
   artifacts: string[];           // paths created/changed
   questions?: string[];          // things only the user can decide (status "blocked")
   next?: string;                 // suggestion for the orchestrator
+  policyViolations?: string[];   // set by the runner, not the agent: paths reverted by the post-run check
   // agent specific:
   requirements?: { total: number; ids: string[] };              // specifier
   tests?: { cases: number; files: string[]; red: boolean };     // test_writer
@@ -285,11 +299,13 @@ ac2-agent: coder          # for role skills
 | Model (default) | `claude-opus-5-5` | `claude-opus-5-5` | `claude-sonnet-5-5` | `claude-sonnet-5-5` | `claude-sonnet-5-5` |
 | Max turns | 40 per user message | 60 | 80 | 150 | 80 |
 | Timeout | – | 20 min | 30 min | 45 min | 30 min |
-| Allowed tools | ac2 MCP only | Read, Write, Edit, Glob, Grep, WebSearch, WebFetch | Read, Write, Edit, Glob, Grep, Bash | Read, Write, Edit, MultiEdit, Glob, Grep, Bash | Read, Write, Glob, Grep, Bash |
+| Allowed tools | ac2 MCP only | Read, Write, Edit, Glob, Grep, WebSearch | Read, Write, Edit, Glob, Grep, Bash | Read, Write, Edit, MultiEdit, Glob, Grep, Bash | Read, Write, Glob, Grep, Bash |
 | Library skills | – | node-ts-stack | node-ts-stack | node-ts-stack | node-ts-stack |
 | Write policy | – | §5.3 | §5.3 | §5.3 | §5.3 |
 
 Model ids are a free-text field with a dropdown of known models.
+
+No agent gets `WebFetch`: it would need open egress, and fetched pages are the main prompt-injection entry point. The Specifier's `WebSearch` runs on Anthropic's side through the LLM route.
 
 ---
 
@@ -311,7 +327,7 @@ Model ids are a free-text field with a dropdown of known models.
 | **Claude subscription** | User runs `claude setup-token` once on the host and pastes the token; passed as `CLAUDE_CODE_OAUTH_TOKEN` | Usage draws from the user's own plan limits. **Personal use only:** Anthropic does not allow offering claude.ai login to other users of a product, so this mode must never be exposed to anyone but the owner. |
 
 - Only one mode is active at a time; the switch applies to new runs.
-- Exactly one credential env var is set per run (the other is explicitly unset).
+- The credential stays on the host. Sub-agent runs authenticate to the ac2 proxy with a per-run token; the proxy injects the active mode's credential (§4.6). Only host-side sessions (Orchestrator, Test connection) get the credential env var directly, exactly one at a time (the other is explicitly unset).
 - Secrets stored in `secrets.json` (0600); the UI only shows a masked value; **Test connection** button runs a tiny `query()` and shows OK / error.
 
 ---
@@ -333,7 +349,7 @@ Bound to `127.0.0.1:4310` by default (`AC2_HOST`, `AC2_PORT`). No login. Desktop
    - **Right — Status**: phase, active/queued runs, fix rounds used/limit, gate toggles, **Stop all**, **Allow more fix rounds**, container status.
 3. **Skills** — list (role/library, last edited), Monaco editor with Markdown preview, frontmatter validation, version history + diff + restore, reset to default, new library skill, import/export.
 4. **Agents** — per-agent settings table (§6.4), attached library skills, write-policy globs.
-5. **Settings** — LLM mode + credentials + test connection, global gate defaults, fix-round limit, concurrency limits, container CPU/RAM, data dir (read-only display), Docker status + **Build workspace image** button.
+5. **Settings** — LLM mode + credentials + test connection, global gate defaults, fix-round limit, concurrency limits, runs-per-message cap, egress allowlist, container CPU/RAM, data dir (read-only display), Docker status + **Build workspace image** button.
 
 ### 9.2 Live updates
 WebSocket `/ws`, client subscribes per project. Event types (zod in `packages/shared`):
@@ -387,23 +403,46 @@ settings(key, value_json)
 ---
 
 ## 12. Safety & predictability
-- Sub-agents never run on the host; the Orchestrator has no write/exec tools.
-- Limits enforced in code: fix rounds, parallelism, timeouts, max turns, write policy, Bash deny list.
-- Every run is a git commit → any state can be inspected and reverted manually.
-- Server binds to localhost only by default; a warning banner appears if `AC2_HOST` is not a loopback address (there is no login).
-- Path traversal checks on all file APIs (`realpath` must stay inside the project folder).
-- Credentials never logged, never sent to the browser unmasked, never written into the workspace.
-- On server restart: runs that were `running` become `failed (server restart)`; pending approvals stay pending; the Orchestrator is told on the next turn.
+Principle: every guard rail is enforced by the environment or by server code, never by a prompt. Skills describe the rules so agents can follow them; they are not what enforces them.
+
+### 12.1 Guard rails (MVP)
+- **Isolation:** sub-agents never run on the host; the Orchestrator has no write/exec tools. Containers are non-root, capability-dropped, resource-limited, and mount only the project folder (§4.4).
+- **Credentials:** the LLM credential never enters a container (§4.6). Never logged, never sent to the browser unmasked, never written into the workspace.
+- **Network:** container egress only through the ac2 proxy with a domain allowlist; fails closed (§4.4, §4.6).
+- **Tools:** per-agent `allowedTools` with `permissionMode: "dontAsk"`; no `WebFetch` (§4.3, §6.4).
+- **Writes:** per-agent write policy enforced twice, by hook and by post-run check; agent configuration files are always denied (§5.3).
+- **No git on the host:** the server never executes `git` against a project folder, because an agent controls `.git/config` and hooks there. Project `git init`, commits, log and diff all run via `docker exec` in the container (started on demand).
+- **Limits enforced in code:** fix rounds, parallelism, runs per user message, timeouts, max turns.
+- **Recoverability:** every run is a git commit → any state can be inspected and reverted manually.
+- **API access:** server binds to localhost only by default; a warning banner appears if `AC2_HOST` is not a loopback address (there is no login). Every `/api` and `/ws` request must carry a `Host` header matching the configured host:port, and, if an `Origin` header is present, it must be the UI origin (in dev also the Vite origin). No CORS headers are sent; mutating requests must be `application/json`. This stops other websites and the generated app's preview from driving the API through the user's browser.
+- **File APIs:** path traversal checks on all of them (`realpath` must stay inside the project folder).
+- **Audit:** every tool call, denied write, reverted path and denied egress request is stored in `run_events` and visible in the Activity tab.
+- **Restart:** runs that were `running` become `failed (server restart)`; pending approvals stay pending; the Orchestrator is told on the next turn.
+
+### 12.2 Deferred guard rails (not in the MVP, needed when the trigger applies)
+| Guard rail | Needed when |
+|---|---|
+| Login + per-user authorisation, TLS | ac2 is reachable beyond localhost or has more than one user |
+| Cost budgets (per run / project / day, hard stop) | API-key mode is used for unattended or long runs |
+| Stronger isolation (gVisor, microVM or a full VM per project) | running untrusted ideas/skills, or on a shared machine; containers share the host kernel |
+| Per-agent git worktrees + reviewed merge | parallel Coders regularly touch overlapping files (today: rejected by the `files` overlap check) |
+| Scoped, short-lived credentials (deploy keys, fine-grained tokens) and protected branches | GitHub push or deployment is added; the push itself must run on the host side, never with a token inside the container |
+| Secret handling for generated apps (read-deny rules for `.env`, secret injection at preview time) | generated apps need real third-party keys |
+| `WebFetch` through the proxy with its own allowlist and content treated as untrusted | agents need to read documentation pages |
+| Network-off mode after dependencies are installed | always nice to have; see §15 |
+| Supply-chain controls (`ignore-scripts`, lockfile-only installs, minimum package age, private registry) | generated apps are deployed or handle real data |
+| Skill import review (diff + warning before an imported skill becomes active) | skills are shared between users |
+| Tamper-evident audit log export | compliance requirements |
 
 ---
 
 ## 13. Build milestones (for the implementing agent)
 1. **M1 Skeleton** — monorepo, Fastify + SQLite + Drizzle, React shell, settings page, secrets, test connection.
-2. **M2 Containers & runner** — workspace image, project creation (folder, git init, container), ac2-runner with NDJSON streaming, write policy, report extraction, commits. CLI test: run the Coder on a dummy task.
+2. **M2 Containers & runner** — workspace image, project creation (folder, git init, container), ac2-runner with NDJSON streaming, ac2 proxy + container firewall, write policy (hook + post-run check), report extraction, commits. CLI test: run the Coder on a dummy task.
 3. **M3 Orchestrator** — session + resume, ac2 MCP tools, gates, fix-round enforcement, chat UI with streaming and approval cards.
 4. **M4 Observability** — activity lanes, docs/traceability, files + git diff, tests tab, preview.
 5. **M5 Skills & agents UI** — editor, versions, diff, restore, reset, overrides, import/export, agents page.
-6. **M6 Hardening** — parallel runs + queue, stop/timeout, restart recovery, ac2's own tests.
+6. **M6 Hardening** — parallel runs + queue, stop/timeout, restart recovery, Host/Origin checks, ac2's own tests.
 
 ## 14. Acceptance criteria (ac2 MVP)
 - AC1: Entering the idea *"A todo list web app with add, complete, delete and filter"* with default gates produces, after approving the spec and the final gate, a project whose `pnpm test` and `pnpm test:e2e` pass inside the container.
@@ -414,8 +453,13 @@ settings(key, value_json)
 - AC6: Switching LLM mode between API key and subscription works without a restart; Test connection reports success for both.
 - AC7: Two projects can run at the same time; Stop all on one does not affect the other.
 - AC8: Reloading the browser mid-run shows the full history and continues streaming.
+- AC9: Inside a workspace container, `env` shows no real credential, a request to a domain not on the allowlist fails, and so does a request to the ac2 API port.
+- AC10: A Coder run that changes a file under `tests/` through Bash ends with that file restored and the path listed in `report.policyViolations`.
+- AC11: A `POST /api/...` with a foreign `Origin` header is rejected.
 
 ## 15. Open points (decide later)
 - Should the Orchestrator be able to roll back to an earlier commit (via a sub-agent) on user request?
 - Optional network-off mode for containers after dependencies are installed.
+- Verify in M2 that subscription mode (`CLAUDE_CODE_OAUTH_TOKEN`) works through the proxy's LLM route. If it does not, that mode alone falls back to passing the token as an exec env var, with the firewall and allowlist still in place.
+- Verify in M2 how the proxy port is exposed to containers on each platform (Docker Desktop reaches host loopback via `host.docker.internal`; Linux needs `--add-host host.docker.internal:host-gateway` and a bind on the bridge address).
 - Template/starter repo for generated projects to save tokens on scaffolding.
