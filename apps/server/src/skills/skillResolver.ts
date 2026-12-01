@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { AgentId } from "@ac2/shared";
 import type { Db } from "../db/client.js";
 import { projectSkillOverrides, skills, skillVersions } from "../db/schema.js";
@@ -46,8 +46,9 @@ export class SkillResolver {
       : this.db
           .select()
           .from(skillVersions)
-          .where(eq(skillVersions.skillId, skillId))
-          .orderBy(desc(skillVersions.createdAt), desc(skillVersions.id))
+          // latest global version: project copies are only used through an override
+          .where(and(eq(skillVersions.skillId, skillId), isNull(skillVersions.projectId)))
+          .orderBy(sql`rowid desc`)
           .limit(1)
           .get();
     if (!version) throw new Error(`skill ${name} has no versions`);

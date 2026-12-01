@@ -61,6 +61,11 @@
     outline: var(--px) solid var(--accent);
     outline-offset: var(--px);
   }
+  /* Inline code in UI text: same face as the body, marked by colour (DESIGN §3). */
+  :not(pre) > code {
+    font-family: var(--font-body);
+    color: var(--accent);
+  }
   ::selection {
     background: var(--accent);
     color: var(--bg);

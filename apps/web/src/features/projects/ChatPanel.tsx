@@ -112,6 +112,7 @@ function RunCard({ run }: { run: Run }) {
         {AGENT_LABEL[run.agent]}
       </span>
       <span className="text-text-dim">{run.kind}</span>
+      <span className="text-text-dim">{run.skillVersion ? `skill v${run.skillVersion}` : run.skillVersionId ? "project skill" : ""}</span>
       <StatusWord word={word} tone={tone} />
       {duration && <span className="text-text-dim">{duration}</span>}
       {run.report && run.status !== "running" && <span className="basis-full text-text-dim">{run.report.summary.split("\n")[0]}</span>}

@@ -3,10 +3,12 @@
 A locally hosted web app where you chat with an Orchestrator agent that builds a project
 through Specifier, Test Case Writer, Coder and Tester sub-agents. See [SPEC.md](SPEC.md).
 
-**Status:** M1–M4 done. Create a project from an idea in the web UI; the Orchestrator plans,
+**Status:** M1–M5 done. Create a project from an idea in the web UI; the Orchestrator plans,
 delegates to sub-agents in per-project Docker containers, and asks for approval at the enabled
 gates. The workspace shows live activity lanes, docs with REQ → AC → TC traceability, files and
-git diffs, test results and a preview of the app. Skills/agents editing arrives in M5.
+git diffs, test results and a preview of the app. Skills are edited in the UI with immutable
+versions, diff, restore, reset, per-project pins/copies and zip import/export; the Agents page sets
+models, limits, tools, library skills and write policies. M6 (queue, hardening) is next.
 
 ## Requirements
 - Node.js ≥ 22
@@ -77,7 +79,8 @@ apps/server       Fastify API + WebSocket
   src/secrets/      secrets.json store: atomic 0600 writes, masked status only
   src/llm/          credential env (exactly one credential var per run) + SDK connection test
   src/settings/     global settings (validated, defaults merged)
-  src/skills/       SKILL.md parsing/validation
+  src/skills/       SKILL.md parsing/validation; SkillStore (versions, restore, reset, project
+                    overrides, zip import/export); SkillResolver picks the version for a run
   src/agents/       default agent settings + write policies (SPEC §5.3, §6.4)
   src/docker/       image build, per-project containers, docker exec of the runner
   src/projects/     project rows + folders (git init, .gitignore, docs/IDEA.md)

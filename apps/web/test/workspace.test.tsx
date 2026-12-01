@@ -61,6 +61,7 @@ const RUN: Run = {
   status: "done",
   model: "claude-opus-5-5",
   skillVersionId: "v",
+  skillVersion: 1,
   report: { status: "done", summary: "Spec with 4 requirements.", artifacts: [] },
   commitSha: "abc",
   startedAt: "2026-12-01T10:00:02.000Z",

@@ -17,11 +17,12 @@ import type { RunService } from "./runs/runService.js";
 import type { SecretStore } from "./secrets/secretStore.js";
 import type { SettingsService } from "./settings/settingsService.js";
 import type { SkillResolver } from "./skills/skillResolver.js";
+import type { SkillStore } from "./skills/skillStore.js";
 
 /**
  * Explicit dependency container passed to route plugins.
  * Built in bootstrap.ts (server + CLI); tests build their own with fakes (no module-level singletons).
- * Later milestones add: skillStore (editing), run queue.
+ * M6 adds the run queue.
  */
 export interface AppContext {
   config: Config;
@@ -34,6 +35,7 @@ export interface AppContext {
   runtime: WorkspaceRuntime;
   agents: AgentSettingsService;
   skills: SkillResolver;
+  skillStore: SkillStore;
   projects: ProjectService;
   runs: RunService;
   messages: MessageService;

@@ -30,6 +30,21 @@ export function CodeViewer({ path, value }: { path: string; value: string }) {
   return <Editor height="60vh" theme="vs-dark" path={path} language={languageOf(path)} value={value} options={OPTIONS} />;
 }
 
+/** Editable editor (skills). */
+export function CodeEditor({ path, value, onChange }: { path: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <Editor
+      height="60vh"
+      theme="vs-dark"
+      path={path}
+      language={languageOf(path)}
+      value={value}
+      onChange={(v) => onChange(v ?? "")}
+      options={{ ...OPTIONS, readOnly: false, wordWrap: "on" }}
+    />
+  );
+}
+
 export function CodeDiff({ path, original, modified }: { path: string; original: string; modified: string }) {
   return (
     <DiffEditor

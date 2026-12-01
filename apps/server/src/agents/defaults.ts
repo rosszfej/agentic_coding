@@ -16,7 +16,8 @@ export const DEFAULT_AGENT_SETTINGS: Record<AgentId, AgentSettings> = {
     model: "claude-opus-5-5",
     maxTurns: 60,
     timeoutS: 20 * 60,
-    allowedTools: ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch"],
+    // No WebFetch for any agent (SPEC 0.2 §6.4): it needs open egress; WebSearch runs on Anthropic's side.
+    allowedTools: ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch"],
     librarySkills: ["node-ts-stack"],
     writePolicy: { allow: ["docs/SPEC.md", "docs/spec/**"], deny: [] },
   },

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApprovalStatus, GateId, Gates, MessageRole, Phase, RunKind, RunStatus, SubAgentId } from "./domain.js";
+import { AgentId, AgentSettings, ApprovalStatus, GateId, Gates, MessageRole, Phase, RunKind, RunStatus, SkillKind, SkillVersionSource, SubAgentId } from "./domain.js";
 import { Report } from "./report.js";
 import { GlobalSettings, LlmMode, SecretStatus } from "./settings.js";
 
@@ -130,6 +130,8 @@ export const Run = z.object({
   status: RunStatus,
   model: z.string(),
   skillVersionId: z.string().nullable(),
+  /** Number of the role-skill version the run used (null: a project copy). Shown on run cards (AC5). */
+  skillVersion: z.number().int().nullable(),
   report: Report.nullable(),
   commitSha: z.string().nullable(),
   startedAt: z.string().nullable(),
@@ -275,3 +277,64 @@ export const Traceability = z.object({
   docs: z.object({ spec: z.boolean(), testPlan: z.boolean() }),
 });
 export type Traceability = z.infer<typeof Traceability>;
+
+/* ---------- Skills & agents (M5) ---------- */
+
+export const SkillVersion = z.object({
+  id: z.string(),
+  /** 1-based number among the skill's global versions; null for a project's own copy. */
+  number: z.number().int().nullable(),
+  source: SkillVersionSource,
+  projectId: z.string().nullable(),
+  createdAt: z.string(),
+  content: z.string(),
+});
+export type SkillVersion = z.infer<typeof SkillVersion>;
+
+export const SkillSummary = z.object({
+  name: z.string(),
+  kind: SkillKind,
+  agent: AgentId.nullable(),
+  isDefault: z.boolean(),
+  description: z.string(),
+  latest: SkillVersion.omit({ content: true }),
+});
+export type SkillSummary = z.infer<typeof SkillSummary>;
+
+export const SkillDetail = SkillSummary.extend({
+  content: z.string(),
+  /** Newest first: global versions and project copies. */
+  versions: z.array(SkillVersion),
+});
+export type SkillDetail = z.infer<typeof SkillDetail>;
+
+export const SkillContent = z.object({ content: z.string().min(1).max(200_000) });
+export type SkillContent = z.infer<typeof SkillContent>;
+export const SkillRestore = z.object({ versionId: z.string().min(1) });
+export type SkillRestore = z.infer<typeof SkillRestore>;
+
+/** A project's override of one skill (SPEC §6.3). `versionId: null` = uses the latest global version. */
+export const SkillOverride = z.object({
+  skill: z.string(),
+  versionId: z.string().nullable(),
+  versionNumber: z.number().int().nullable(),
+  projectCopy: z.boolean(),
+});
+export type SkillOverride = z.infer<typeof SkillOverride>;
+/** Pin an existing version, or save `content` as the project's own copy. */
+export const SkillOverrideSet = z.union([z.object({ versionId: z.string().min(1) }), SkillContent]);
+export type SkillOverrideSet = z.infer<typeof SkillOverrideSet>;
+
+export const SkillImportResult = z.object({
+  created: z.array(z.string()),
+  updated: z.array(z.string()),
+  unchanged: z.array(z.string()),
+  errors: z.array(z.object({ path: z.string(), message: z.string() })),
+});
+export type SkillImportResult = z.infer<typeof SkillImportResult>;
+
+export const AgentSettingsUpdate = AgentSettings.omit({ agent: true });
+export type AgentSettingsUpdate = z.infer<typeof AgentSettingsUpdate>;
+
+/** Tools offered on the Agents page (free text is not allowed: unknown names would silently do nothing). */
+export const KNOWN_TOOLS = ["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep", "Bash", "WebSearch", "TodoWrite"] as const;

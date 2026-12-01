@@ -7,6 +7,7 @@ import { registerErrorHandler, sendNotFound } from "./http/errors.js";
 import { observabilityRoutes } from "./http/routes/observability.js";
 import { projectRoutes } from "./http/routes/projects.js";
 import { settingsRoutes } from "./http/routes/settings.js";
+import { skillRoutes } from "./http/routes/skills.js";
 import { systemRoutes } from "./http/routes/system.js";
 import { wsRoutes } from "./http/ws.js";
 
@@ -31,7 +32,7 @@ export async function buildApp(ctx: AppContext, opts: BuildAppOptions = {}): Pro
       await api.register(settingsRoutes(ctx));
       await api.register(projectRoutes(ctx));
       await api.register(observabilityRoutes(ctx));
-      // M5: skills, agents
+      await api.register(skillRoutes(ctx));
     },
     { prefix: "/api" },
   );

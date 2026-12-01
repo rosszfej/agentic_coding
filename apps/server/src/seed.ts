@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { AGENT_IDS } from "@ac2/shared";
 import { DEFAULT_AGENT_SETTINGS } from "./agents/defaults.js";
@@ -60,6 +61,16 @@ export function seedDatabase(db: Db, skillsDir: string, log?: FastifyBaseLogger)
         .onConflictDoNothing()
         .run();
       agentsSeeded += res.changes;
+    }
+
+    // Data fix for databases seeded before SPEC 0.2: no agent may keep WebFetch.
+    for (const row of tx.select().from(agentSettings).all()) {
+      if (row.allowedToolsJson.includes("WebFetch")) {
+        tx.update(agentSettings)
+          .set({ allowedToolsJson: row.allowedToolsJson.filter((t) => t !== "WebFetch") })
+          .where(eq(agentSettings.agent, row.agent))
+          .run();
+      }
     }
 
     if (skillsSeeded || agentsSeeded) log?.info({ skillsSeeded, agentsSeeded }, "seeded database");

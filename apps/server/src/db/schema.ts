@@ -70,6 +70,11 @@ export const skillVersions = sqliteTable(
       .references(() => skills.id, { onDelete: "cascade" }),
     content: text("content").notNull(),
     source: text("source").$type<SkillVersionSource>().notNull(),
+    /**
+     * Set for a project's own edited copy (SPEC §6.3 per-project override). Such versions are
+     * never the global "latest"; the project pins them via project_skill_overrides.
+     */
+    projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }),
     createdAt: text("created_at").notNull().default(now),
   },
   (t) => [index("skill_versions_skill_idx").on(t.skillId, t.createdAt)],

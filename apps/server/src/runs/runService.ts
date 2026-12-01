@@ -27,6 +27,7 @@ import type { ProjectService } from "../projects/projectService.js";
 import type { SecretStore } from "../secrets/secretStore.js";
 import type { SettingsService } from "../settings/settingsService.js";
 import type { SkillResolver } from "../skills/skillResolver.js";
+import { versionNumberOf } from "../skills/skillStore.js";
 
 export type RunRow = typeof runs.$inferSelect;
 export interface RunOutcome {
@@ -223,11 +224,21 @@ export class RunService {
   get(runId: string): Run {
     const row = this.d.db.select().from(runs).where(eq(runs.id, runId)).get();
     if (!row) throw new HttpError(404, "run_not_found", `Run ${runId} not found`);
-    return toDto(row);
+    return this.toDto(row);
   }
 
   list(projectId: string): Run[] {
-    return this.d.db.select().from(runs).where(eq(runs.projectId, projectId)).orderBy(desc(runs.startedAt)).all().map(toDto);
+    return this.d.db
+      .select()
+      .from(runs)
+      .where(eq(runs.projectId, projectId))
+      .orderBy(desc(runs.startedAt))
+      .all()
+      .map((r) => this.toDto(r));
+  }
+
+  private toDto(row: RunRow): Run {
+    return { ...toDto(row), skillVersion: row.skillVersionId ? versionNumberOf(this.d.db, row.skillVersionId) : null };
   }
 
   events(runId: string, afterSeq = -1): RunEvent[] {
@@ -301,7 +312,7 @@ function parseLine(line: string): RunnerLine | null {
   }
 }
 
-function toDto(row: RunRow): Run {
+function toDto(row: RunRow): Omit<Run, "skillVersion"> {
   return {
     id: row.id,
     projectId: row.projectId,

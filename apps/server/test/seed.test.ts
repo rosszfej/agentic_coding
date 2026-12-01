@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { openDatabase } from "../src/db/client.js";
@@ -31,6 +32,11 @@ describe("seedDatabase", () => {
       expect(coder?.writePolicyJson?.deny).toContain("tests/**");
 
       expect(seedDatabase(db, skillsDir)).toEqual({ skillsSeeded: 0, agentsSeeded: 0 });
+
+      // an older database that still grants WebFetch is fixed on the next start
+      db.update(agentSettings).set({ allowedToolsJson: ["Read", "WebFetch"] }).where(eq(agentSettings.agent, "specifier")).run();
+      seedDatabase(db, skillsDir);
+      expect(db.select().from(agentSettings).where(eq(agentSettings.agent, "specifier")).get()?.allowedToolsJson).toEqual(["Read"]);
     } finally {
       close();
     }

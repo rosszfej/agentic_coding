@@ -32,6 +32,7 @@ import { SecretStore } from "../src/secrets/secretStore.js";
 import { seedDatabase } from "../src/seed.js";
 import { SettingsService } from "../src/settings/settingsService.js";
 import { SkillResolver } from "../src/skills/skillResolver.js";
+import { SkillStore } from "../src/skills/skillStore.js";
 
 export class FakeConnectionTester implements ConnectionTester {
   calls: LlmMode[] = [];
@@ -242,7 +243,8 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
   const events = new EventBus();
   const projects = new ProjectService(db, settings, config.projectsDir, runtime);
   const tokens = new RunTokenRegistry();
-  const agents = new AgentSettingsService(db);
+  const skillStore = new SkillStore(db, config.skillsDir);
+  const agents = new AgentSettingsService(db, () => skillStore.libraryNames());
   const skills = new SkillResolver(db);
   const runs = new RunService({
     db, projects, agents, skills, settings, secrets, runtime, events, log, tokens,
@@ -273,6 +275,7 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
     runtime,
     agents,
     skills,
+    skillStore,
     projects,
     runs,
     messages,

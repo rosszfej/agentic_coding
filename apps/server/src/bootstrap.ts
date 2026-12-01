@@ -25,6 +25,7 @@ import { SecretStore } from "./secrets/secretStore.js";
 import { seedDatabase } from "./seed.js";
 import { SettingsService } from "./settings/settingsService.js";
 import { SkillResolver } from "./skills/skillResolver.js";
+import { SkillStore } from "./skills/skillStore.js";
 
 export interface Bootstrapped {
   ctx: AppContext;
@@ -57,7 +58,8 @@ export function bootstrap(config: Config, log: FastifyBaseLogger = pino({ level:
   );
   const events = new EventBus();
   const projects = new ProjectService(db, settings, config.projectsDir, runtime);
-  const agents = new AgentSettingsService(db);
+  const skillStore = new SkillStore(db, config.skillsDir);
+  const agents = new AgentSettingsService(db, () => skillStore.libraryNames());
   const skills = new SkillResolver(db);
   const runs = new RunService({
     db, projects, agents, skills, settings, secrets, runtime, events, log, tokens,
@@ -89,6 +91,7 @@ export function bootstrap(config: Config, log: FastifyBaseLogger = pino({ level:
     runtime,
     agents,
     skills,
+    skillStore,
     projects,
     runs,
     messages,

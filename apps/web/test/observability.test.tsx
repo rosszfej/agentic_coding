@@ -64,7 +64,7 @@ const PROJECT: Project = {
   createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-01T10:00:00.000Z",
 };
 const run = (id: string, agent: Run["agent"], status: Run["status"], extra: Partial<Run> = {}): Run => ({
-  id, projectId: "p1", agent, kind: "build", task: `${agent} task`, status, model: "m", skillVersionId: "v",
+  id, projectId: "p1", agent, kind: "build", task: `${agent} task`, status, model: "m", skillVersionId: "v", skillVersion: 1,
   report: null, commitSha: null, startedAt: `2026-12-01T10:0${id.length}:00.000Z`, finishedAt: null, ...extra,
 });
 const TESTER = run("r3", "tester", "done", {
