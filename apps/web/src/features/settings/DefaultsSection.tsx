@@ -1,0 +1,86 @@
+import { useEffect, useState } from "react";
+import { GATE_IDS, GlobalSettings, type GateId } from "@ac2/shared";
+import { Button, Field, Section, Status, TextInput } from "../../components/ui";
+import { useUpdateSettings } from "./api";
+
+type Editable = Omit<GlobalSettings, "llmMode">;
+
+const GATE_LABELS: Record<GateId, string> = {
+  spec: "Spec approval",
+  test_plan: "Test plan approval",
+  fix_round: "Before each fix round",
+  final: "Final approval",
+};
+
+/** Global defaults for new projects, concurrency and container limits (SPEC §9.1 Settings). */
+export function DefaultsSection({ settings }: { settings: GlobalSettings }) {
+  const [form, setForm] = useState<Editable>(settings);
+  const update = useUpdateSettings();
+  useEffect(() => setForm(settings), [settings]);
+
+  const parsed = GlobalSettings.omit({ llmMode: true }).safeParse(form);
+  const dirty = JSON.stringify(form) !== JSON.stringify(stripMode(settings));
+
+  const num = (get: (f: Editable) => number, set: (f: Editable, v: number) => Editable) => ({
+    type: "number" as const,
+    value: Number.isFinite(get(form)) ? get(form) : "",
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm(set(form, e.target.valueAsNumber)),
+  });
+
+  return (
+    <Section title="Defaults & limits" description="Gate defaults apply to new projects; each project can override them.">
+      <fieldset>
+        <legend className="text-sm font-medium">Approval gates</legend>
+        <div className="mt-1 flex flex-wrap gap-4">
+          {GATE_IDS.map((g) => (
+            <label key={g} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={form.gateDefaults[g]}
+                onChange={(e) => setForm({ ...form, gateDefaults: { ...form.gateDefaults, [g]: e.target.checked } })}
+              />
+              {GATE_LABELS[g]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Field label="Max fix rounds">
+          <TextInput min={0} {...num((f) => f.maxFixRounds, (f, v) => ({ ...f, maxFixRounds: v }))} />
+        </Field>
+        <Field label="Max concurrent runs (global)">
+          <TextInput min={1} {...num((f) => f.maxConcurrentRuns, (f, v) => ({ ...f, maxConcurrentRuns: v }))} />
+        </Field>
+        <Field label="Max parallel agents (per project)">
+          <TextInput min={1} {...num((f) => f.maxParallelAgents, (f, v) => ({ ...f, maxParallelAgents: v }))} />
+        </Field>
+        <Field label="Container CPUs">
+          <TextInput min={0.5} step={0.5} {...num((f) => f.container.cpus, (f, v) => ({ ...f, container: { ...f.container, cpus: v } }))} />
+        </Field>
+        <Field label="Container memory (MB)">
+          <TextInput min={512} step={256} {...num((f) => f.container.memoryMb, (f, v) => ({ ...f, container: { ...f.container, memoryMb: v } }))} />
+        </Field>
+        <Field label="Container idle stop (min)">
+          <TextInput min={1} {...num((f) => f.container.idleStopMinutes, (f, v) => ({ ...f, container: { ...f.container, idleStopMinutes: v } }))} />
+        </Field>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Button disabled={!dirty || !parsed.success || update.isPending} onClick={() => parsed.success && update.mutate({ settings: parsed.data })}>
+          Save defaults
+        </Button>
+        <Button variant="secondary" disabled={!dirty} onClick={() => setForm(settings)}>
+          Discard
+        </Button>
+        {!parsed.success && <Status tone="error">{parsed.error.issues[0]?.path.join(".")}: {parsed.error.issues[0]?.message}</Status>}
+        {update.error && <Status tone="error">{update.error.message}</Status>}
+        {update.isSuccess && !dirty && <Status tone="ok">Saved</Status>}
+      </div>
+    </Section>
+  );
+}
+
+function stripMode({ llmMode: _ignored, ...rest }: GlobalSettings): Editable {
+  return rest;
+}
