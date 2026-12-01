@@ -5,6 +5,8 @@
 A locally hosted web app where you chat with an Orchestrator agent that builds a project
 through Specifier, Test Case Writer, Coder and Tester sub-agents. See [SPEC.md](SPEC.md).
 
+![ac2 project workspace: chat, agent party, activity lanes and status panel](docs/design/ui-mockup.png)
+
 **Status:** MVP milestones M1–M6 done. Create a project from an idea in the web UI; the Orchestrator plans,
 delegates to sub-agents in per-project Docker containers, and asks for approval at the enabled
 gates. The workspace shows live activity lanes, docs with REQ → AC → TC traceability, files and
