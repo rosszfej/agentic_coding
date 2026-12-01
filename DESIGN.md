@@ -117,7 +117,7 @@ Tests use `PASS` / `FAIL` / `SKIP` with counts.
 
 ## 9. Motion
 
-- Running sprites idle with a 2-frame animation (500 ms, `steps(1)`).
+- Running sprites act out an 8 s loop in whole-pixel steps (`steps(1)`): they bob (500 ms), stand still and look left and right, hop once, and blink now and then. Each agent starts at a different point of the loop, so neighbours do not move in step. Sprites that are not running stay still.
 - Block cursor blinks on the live log line (1 s, `steps(1)`).
 - Stage change: the new block's frame flashes twice. No transition longer than 120 ms, no easing.
 - All motion is disabled under `prefers-reduced-motion`.
