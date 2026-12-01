@@ -229,6 +229,7 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
     this.activeExecs.set(target.projectId, (this.activeExecs.get(target.projectId) ?? 0) + 1);
     const done = new Promise<number | null>((resolve) => {
       const finish = () => {
+        stream.end();
         stdout.end();
         stderr.end();
         this.activeExecs.set(target.projectId, Math.max(0, (this.activeExecs.get(target.projectId) ?? 1) - 1));
@@ -242,9 +243,9 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
       stream.once("error", finish);
     });
 
-    // stdin carries the RunRequest, then is half-closed.
-    stream.write(stdin);
-    stream.end();
+    // stdin carries the RunRequest as one line and stays open until the runner exits: a named
+    // pipe (Docker on Windows) has no half-close, so ending it here would drop stdout too.
+    stream.write(`${stdin}\n`);
     return { stdout, stderr, done };
   }
 

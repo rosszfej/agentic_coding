@@ -3,7 +3,7 @@ import { RunKind, SubAgentId, WritePolicy } from "./domain.js";
 import { Report } from "./report.js";
 
 /**
- * Everything ac2-runner needs for one run, written as JSON to its stdin (SPEC §4.3 step 1).
+ * Everything ac2-runner needs for one run, written as one JSON line to its stdin (SPEC §4.3 step 1).
  * Credentials are NOT part of it: they arrive as exec env vars only.
  */
 export const RunRequest = z.object({
