@@ -2,12 +2,14 @@ import { PassThrough, type Readable } from "node:stream";
 import type Docker from "dockerode";
 import type { FastifyBaseLogger } from "fastify";
 import type { ContainerLimits } from "@ac2/shared";
-import { containerName, WORKSPACE_IMAGE } from "./client.js";
+import { CONTAINER_ROLES, containerName, WORKSPACE_IMAGE, type ContainerRole } from "./client.js";
 
 export interface WorkspaceTarget {
   projectId: string;
   /** Host folder bind-mounted at /workspace. */
   dir: string;
+  /** Which of the project's containers; default: the workspace the agents run in. */
+  role?: ContainerRole;
 }
 
 export interface ExecHandle {
@@ -47,8 +49,9 @@ export interface WorkspaceRuntime {
   execDetached(target: WorkspaceTarget, argv: string[]): Promise<void>;
   /** Sends a signal to the runner process of `runId` (and its children). */
   signalRun(target: WorkspaceTarget, runId: string, signal: "TERM" | "KILL"): Promise<void>;
+  /** Removes every container of the project (workspace and preview). */
   remove(projectId: string): Promise<void>;
-  /** Stops containers idle longer than the limit (called periodically). */
+  /** Stops containers idle longer than the limit (called periodically); returns their names. */
   stopIdle(idleMinutes: number): Promise<string[]>;
 }
 
@@ -71,7 +74,12 @@ const READY_TIMEOUT_MS = 20_000;
  */
 const ENTRYPOINT_CAPS = ["NET_ADMIN", "NET_RAW", "SETUID", "SETGID", "SETPCAP"];
 
-/** Docker (OrbStack) implementation, one long-lived container per project (SPEC §4.4). */
+const nameOf = (target: WorkspaceTarget) => containerName(target.projectId, target.role);
+
+/**
+ * Docker (OrbStack) implementation: one long-lived workspace container per project, plus a
+ * preview container once the user starts the preview (SPEC §4.4). Activity is tracked per container.
+ */
 export class DockerWorkspaceRuntime implements WorkspaceRuntime {
   private readonly activeExecs = new Map<string, number>();
   private readonly lastActivity = new Map<string, number>();
@@ -88,8 +96,8 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
   }
 
   async ensureRunning(target: WorkspaceTarget): Promise<ContainerInfo> {
-    this.lastActivity.set(target.projectId, Date.now());
-    const container = this.docker.getContainer(containerName(target.projectId));
+    this.lastActivity.set(nameOf(target), Date.now());
+    const container = this.docker.getContainer(nameOf(target));
     let info = await container.inspect().catch((err: { statusCode?: number }) => {
       if (err.statusCode === 404) return null;
       throw err;
@@ -97,10 +105,10 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
 
     // Recreate an idle container whose image or proxy endpoint is outdated (e.g. after an image
     // rebuild it would still run the old runner). The project folder is a bind mount: nothing is lost.
-    if (info && (this.activeExecs.get(target.projectId) ?? 0) === 0) {
+    if (info && (this.activeExecs.get(nameOf(target)) ?? 0) === 0) {
       const current = await this.docker.getImage(WORKSPACE_IMAGE).inspect();
       if (info.Image !== current.Id || info.Config.Labels?.["ac2.proxy"] !== this.proxyLabel) {
-        this.log.info({ projectId: target.projectId }, "workspace container outdated, recreating");
+        this.log.info({ projectId: target.projectId, container: nameOf(target) }, "container outdated, recreating");
         await container.remove({ force: true });
         info = null;
       }
@@ -113,14 +121,14 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
       await container.start();
       await this.waitForFirewall(target);
       info = await container.inspect();
-      this.log.info({ projectId: target.projectId }, "workspace container started");
+      this.log.info({ projectId: target.projectId, container: nameOf(target) }, "container started");
     }
     return portsOf(info);
   }
 
   async inspect(target: WorkspaceTarget): Promise<(ContainerInfo & { running: boolean }) | null> {
     const info = await this.docker
-      .getContainer(containerName(target.projectId))
+      .getContainer(nameOf(target))
       .inspect()
       .catch((err: { statusCode?: number }) => {
         if (err.statusCode === 404) return null;
@@ -136,10 +144,10 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
     const proxyUrl = `http://${encodeURIComponent(target.projectId)}:${encodeURIComponent(this.proxy.secretFor(target.projectId))}@${containerHost}:${port}`;
     const noProxy = `localhost,127.0.0.1,${containerHost}`;
     await this.docker.createContainer({
-      name: containerName(target.projectId),
+      name: nameOf(target),
       Image: WORKSPACE_IMAGE,
       WorkingDir: "/workspace",
-      Labels: { "ac2.project": target.projectId, "ac2.proxy": this.proxyLabel },
+      Labels: { "ac2.project": target.projectId, "ac2.role": target.role ?? "workspace", "ac2.proxy": this.proxyLabel },
       Env: [
         `AC2_PROXY_HOST=${containerHost}`,
         `AC2_PROXY_PORT=${port}`,
@@ -166,12 +174,12 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
         PortBindings: Object.fromEntries(PREVIEW_PORTS.map((p) => [p, [{ HostIp: "127.0.0.1", HostPort: "" }]])),
       },
     });
-    this.log.info({ projectId: target.projectId }, "workspace container created");
+    this.log.info({ projectId: target.projectId, container: nameOf(target) }, "container created");
   }
 
   /** Fail closed: no command runs before the entrypoint has installed the firewall. */
   private async waitForFirewall(target: WorkspaceTarget): Promise<void> {
-    const container = this.docker.getContainer(containerName(target.projectId));
+    const container = this.docker.getContainer(nameOf(target));
     const deadline = Date.now() + READY_TIMEOUT_MS;
     while (Date.now() < deadline) {
       const info = await container.inspect();
@@ -186,7 +194,7 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
   }
 
   async exec(target: WorkspaceTarget, argv: string[]): Promise<ExecResult> {
-    const container = this.docker.getContainer(containerName(target.projectId));
+    const container = this.docker.getContainer(nameOf(target));
     const exec = await container.exec({ Cmd: argv, User: EXEC_USER, WorkingDir: "/workspace", AttachStdout: true, AttachStderr: true });
     const stream = await exec.start({});
     const out = new PassThrough();
@@ -199,19 +207,21 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
       stream.once("end", () => resolve());
       stream.once("error", () => resolve());
     });
+    // The preview has no runs to keep it awake: the open Preview tab polling its status does.
+    if (target.role === "preview") this.lastActivity.set(nameOf(target), Date.now());
     const { ExitCode } = await exec.inspect();
     return { exitCode: ExitCode ?? null, stdout: Buffer.concat(chunks.out).toString("utf8"), stderr: Buffer.concat(chunks.err).toString("utf8") };
   }
 
   async execDetached(target: WorkspaceTarget, argv: string[]): Promise<void> {
-    const container = this.docker.getContainer(containerName(target.projectId));
+    const container = this.docker.getContainer(nameOf(target));
     const exec = await container.exec({ Cmd: argv, User: EXEC_USER, WorkingDir: "/workspace" });
     await exec.start({ Detach: true });
-    this.lastActivity.set(target.projectId, Date.now());
+    this.lastActivity.set(nameOf(target), Date.now());
   }
 
   async execRunner(target: WorkspaceTarget, runId: string, stdin: string, env: Record<string, string>): Promise<ExecHandle> {
-    const container = this.docker.getContainer(containerName(target.projectId));
+    const container = this.docker.getContainer(nameOf(target));
     const exec = await container.exec({
       Cmd: ["node", RUNNER_ENTRY, "--run-id", runId],
       Env: Object.entries(env).map(([k, v]) => `${k}=${v}`),
@@ -226,14 +236,15 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
     const stderr = new PassThrough();
     this.docker.modem.demuxStream(stream, stdout, stderr);
 
-    this.activeExecs.set(target.projectId, (this.activeExecs.get(target.projectId) ?? 0) + 1);
+    const key = nameOf(target);
+    this.activeExecs.set(key, (this.activeExecs.get(key) ?? 0) + 1);
     const done = new Promise<number | null>((resolve) => {
       const finish = () => {
         stream.end();
         stdout.end();
         stderr.end();
-        this.activeExecs.set(target.projectId, Math.max(0, (this.activeExecs.get(target.projectId) ?? 1) - 1));
-        this.lastActivity.set(target.projectId, Date.now());
+        this.activeExecs.set(key, Math.max(0, (this.activeExecs.get(key) ?? 1) - 1));
+        this.lastActivity.set(key, Date.now());
         exec.inspect().then(
           (i) => resolve(i.ExitCode ?? null),
           () => resolve(null),
@@ -256,14 +267,17 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
   }
 
   async remove(projectId: string): Promise<void> {
-    await this.docker
-      .getContainer(containerName(projectId))
-      .remove({ force: true })
-      .catch((err: { statusCode?: number }) => {
-        if (err.statusCode !== 404) throw err;
-      });
-    this.activeExecs.delete(projectId);
-    this.lastActivity.delete(projectId);
+    for (const role of CONTAINER_ROLES) {
+      const name = containerName(projectId, role);
+      await this.docker
+        .getContainer(name)
+        .remove({ force: true })
+        .catch((err: { statusCode?: number }) => {
+          if (err.statusCode !== 404) throw err;
+        });
+      this.activeExecs.delete(name);
+      this.lastActivity.delete(name);
+    }
   }
 
   async stopIdle(idleMinutes: number): Promise<string[]> {
@@ -271,13 +285,16 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
     const stopped: string[] = [];
     for (const c of containers) {
       const projectId = c.Labels["ac2.project"];
-      if (!projectId || (this.activeExecs.get(projectId) ?? 0) > 0) continue;
-      const last = this.lastActivity.get(projectId) ?? 0; // unknown (e.g. after restart) = idle
+      if (!projectId) continue;
+      // Containers created before the preview container existed have no role label.
+      const name = containerName(projectId, c.Labels["ac2.role"] === "preview" ? "preview" : "workspace");
+      if ((this.activeExecs.get(name) ?? 0) > 0) continue;
+      const last = this.lastActivity.get(name) ?? 0; // unknown (e.g. after restart) = idle
       if (Date.now() - last < idleMinutes * 60_000) continue;
       await this.docker.getContainer(c.Id).stop({ t: 10 }).catch(() => undefined);
-      stopped.push(projectId);
+      stopped.push(name);
     }
-    if (stopped.length) this.log.info({ projects: stopped }, "stopped idle workspace containers");
+    if (stopped.length) this.log.info({ containers: stopped }, "stopped idle containers");
     return stopped;
   }
 }

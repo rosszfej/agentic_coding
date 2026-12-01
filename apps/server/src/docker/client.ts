@@ -7,4 +7,12 @@ export function createDockerClient(config: Pick<Config, "dockerSocket">): Docker
 }
 
 export const WORKSPACE_IMAGE = "ac2-workspace:latest";
-export const containerName = (projectId: string) => `ac2-ws-${projectId}`;
+/**
+ * A project has up to two containers on the same project folder: the workspace, where the
+ * agents run, and the preview, where only the user's dev server runs. Separate containers
+ * mean separate ports, so a preview never collides with a server an agent or a test starts.
+ */
+export type ContainerRole = "workspace" | "preview";
+export const CONTAINER_ROLES: readonly ContainerRole[] = ["workspace", "preview"];
+export const containerName = (projectId: string, role: ContainerRole = "workspace") =>
+  role === "preview" ? `ac2-preview-${projectId}` : `ac2-ws-${projectId}`;

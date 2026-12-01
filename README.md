@@ -111,7 +111,8 @@ apps/server       Fastify API + WebSocket
   src/chat/, src/files/   message history; realpath-checked read-only project file access
   src/git/          read-only git views (log, commit files, per-file before/after), run in the container
   src/docs/         traceability parser for SPEC.md / TEST_PLAN.md / test-run-<n>.json
-  src/preview/      `pnpm dev` in its own process group inside the container; status never starts it
+  src/preview/      `pnpm dev` in its own process group inside the project's preview container
+                    (separate from the workspace, so it runs during tests); status never starts it
   src/events/       in-process event bus feeding /ws
   src/http/         routes, WS endpoint, error mapping to the shared ApiError
 apps/web          React + Vite + TanStack Query + react-router

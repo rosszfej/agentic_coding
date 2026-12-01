@@ -157,7 +157,7 @@ The Orchestrator **cannot** write files or run commands. Everything that changes
 - Hardening: `no-new-privileges`, all capabilities dropped except the ones the entrypoint needs to set up the firewall; processes of user `ac2` hold none.
 - Limits (configurable): 2 CPUs, 4 GB RAM, pids 512.
 - Network: **egress only through the ac2 proxy** (§4.6). The entrypoint (root) installs firewall rules that allow loopback and outbound traffic to the proxy port only, then drops to `ac2`, which cannot change them. `HTTP_PROXY`/`HTTPS_PROXY` point at the proxy, `NO_PROXY=localhost,127.0.0.1`. The ac2 API port is therefore not reachable from the container.
-- Preview: container port 5173 (and 3000) published to a free host port on 127.0.0.1; the UI shows it in an iframe.
+- Preview: runs in a second container of the same image, `ac2-preview-<projectId>`, with the same mount, limits, hardening and firewall. It is created when the user first starts the preview and holds only the user's dev server. Its ports 5173 (and 3000) are published to free host ports on 127.0.0.1; the UI shows it in an iframe. Because its ports are its own, the preview stays up while agents and tests start servers on the same ports in the workspace container.
 
 ### 4.5 Concurrency
 - Multiple projects may run at the same time.
@@ -345,7 +345,7 @@ Bound to `127.0.0.1:4310` by default (`AC2_HOST`, `AC2_PORT`). No login. Desktop
      - *Docs*: rendered SPEC.md, TEST_PLAN.md, reports, with requirement ↔ test-case ↔ result traceability (REQ → AC → TC → pass/fail).
      - *Files*: tree + Monaco read-only viewer; git log; diff per commit.
      - *Tests*: latest run (passed/failed/skipped), bug list, history chart per run.
-     - *Preview*: Start/Stop dev server in the container, iframe + "open in new tab".
+     - *Preview*: Start/Stop dev server in the preview container (§4.4), iframe + "open in new tab". Usable while agents and tests run.
    - **Right — Status**: phase, active/queued runs, fix rounds used/limit, gate toggles, **Stop all**, **Allow more fix rounds**, container status.
 3. **Skills** — list (role/library, last edited), Monaco editor with Markdown preview, frontmatter validation, version history + diff + restore, reset to default, new library skill, import/export.
 4. **Agents** — per-agent settings table (§6.4), attached library skills, write-policy globs.

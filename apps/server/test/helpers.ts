@@ -95,6 +95,7 @@ export class InProcessRuntime implements WorkspaceRuntime {
   /** Test-only stand-in for `docker exec`: runs the command on the host in the project folder. */
   async exec(target: WorkspaceTarget, argv: string[]): Promise<ExecResult> {
     this.execs.push(argv);
+    this.roles.push(target.role ?? "workspace");
     try {
       const { stdout, stderr } = await promisify(execFile)(argv[0]!, argv.slice(1), { cwd: target.dir });
       return { exitCode: 0, stdout, stderr };
@@ -148,7 +149,10 @@ export class InProcessRuntime implements WorkspaceRuntime {
   }
 
   detached: string[][] = [];
-  async execDetached(_target: WorkspaceTarget, argv: string[]): Promise<void> {
+  /** Container role of every exec and detached exec, in call order ("workspace" when unset). */
+  roles: string[] = [];
+  async execDetached(target: WorkspaceTarget, argv: string[]): Promise<void> {
+    this.roles.push(target.role ?? "workspace");
     this.detached.push(argv);
   }
 

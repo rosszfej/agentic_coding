@@ -55,7 +55,6 @@ export function StatusPanel({ project, live }: { project: Project; live: Project
       <div>
         <span className="px-label text-text-dim">Container</span>
         <p>{project.containerId ? `ac2-ws-${project.id.slice(0, 8)}…` : "not created yet"}</p>
-        {project.previewPort && <p className="text-text-dim">preview port {project.previewPort}</p>}
       </div>
 
       <Button variant="danger" disabled={!active || stop.isPending} onClick={() => stop.mutate()}>

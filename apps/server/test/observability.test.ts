@@ -157,4 +157,14 @@ describe("observability API", () => {
     expect(res.json()).toMatchObject({ urls: { dev: "http://127.0.0.1:49152", start: "http://127.0.0.1:49153" } });
     expect(h.runtime.detached[0]!.slice(0, 2)).toEqual(["setsid", "sh"]);
   });
+
+  it("runs the preview in its own container, so the workspace ports stay free for agents and tests", async () => {
+    write("package.json", JSON.stringify({ scripts: { dev: "vite" } }));
+    h.runtime.roles.length = 0;
+    await h.app.inject({ method: "POST", url: `/api/projects/${p.id}/preview/start` });
+    await h.app.inject({ method: "GET", url: `/api/projects/${p.id}/preview` });
+    await h.app.inject({ method: "POST", url: `/api/projects/${p.id}/preview/stop` });
+    expect(h.runtime.roles.length).toBeGreaterThan(3);
+    expect(new Set(h.runtime.roles)).toEqual(new Set(["preview"]));
+  });
 });

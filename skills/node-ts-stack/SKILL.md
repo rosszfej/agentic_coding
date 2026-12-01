@@ -88,5 +88,5 @@ export default defineConfig({
 ## Commands inside the workspace container
 - Install: `pnpm install`
 - Playwright browsers are preinstalled in the image; do **not** run `playwright install`. Pin `@playwright/test` to exactly the version in `$AC2_PLAYWRIGHT_VERSION` (e.g. `pnpm add -D @playwright/test@$AC2_PLAYWRIGHT_VERSION`) so it matches the installed Chromium.
-- Ports 5173 (dev) and 3000 (start) are published for the user's preview.
+- The user's preview runs in a separate container with its own ports. Ports 5173 and 3000 in your container are yours: nothing the user starts can occupy them, and stopping your servers never stops the preview.
 - Stop every server you start before your run ends; a process left on port 3000 or 5173 breaks the next agent's run.
