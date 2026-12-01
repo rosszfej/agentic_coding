@@ -47,8 +47,39 @@ export function TestsTab({ runs }: { runs: Run[] }) {
         )}
       </section>
 
+      {results.tests && <TestList tests={results.tests} />}
+
       <History runs={testRuns} />
     </div>
+  );
+}
+
+const ORDER = { failed: 0, skipped: 1, passed: 2 } as const;
+const WORD = { passed: ["PASS", "ok"], failed: ["FAIL", "error"], skipped: ["SKIP", "neutral"] } as const;
+
+/** Every executed test of the latest run, failures first. */
+function TestList({ tests }: { tests: NonNullable<NonNullable<NonNullable<Run["report"]>["results"]>["tests"]> }) {
+  const sorted = [...tests].sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.id.localeCompare(b.id));
+  const failed = sorted.filter((t) => t.status === "failed").length;
+  return (
+    <section aria-label="Test cases">
+      <details open={failed > 0}>
+        <summary className="px-label mb-2 cursor-pointer text-text-dim">
+          Test cases ({tests.length}
+          {failed ? `, ${failed} failing` : ""})
+        </summary>
+        <ul className="flex max-h-72 flex-col gap-1 overflow-auto">
+          {sorted.map((t, i) => (
+            <li key={`${t.id}-${t.level}-${i}`} className="flex flex-wrap gap-3 bg-bg px-2 py-1">
+              <StatusWord word={WORD[t.status][0]} tone={WORD[t.status][1]} />
+              <span className="text-text-dim">{t.level}</span>
+              <span>{t.title}</span>
+              {t.file && <span className="text-line">{t.file}</span>}
+            </li>
+          ))}
+        </ul>
+      </details>
+    </section>
   );
 }
 

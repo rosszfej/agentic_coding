@@ -1,4 +1,4 @@
-import type { TestCaseStatus, Traceability } from "@ac2/shared";
+import type { TestCaseStatus, TestResult, Traceability } from "@ac2/shared";
 
 /**
  * Traceability REQ → AC → TC → result (SPEC §9.1 Docs tab), parsed from the formats the role
@@ -6,7 +6,8 @@ import type { TestCaseStatus, Traceability } from "@ac2/shared";
  *   docs/SPEC.md        "### REQ-001 Title" (removed: "~~REQ-007~~"), "- AC-001.1 text"
  *   docs/TEST_PLAN.md   coverage matrix rows "| AC-001.1 | TC-001, TC-002 |" and
  *                       "Covers: AC-001.1, AC-001.2" lines under "### TC-001 …"
- *   test-run-<n>.json   Report.results: a TC fails when a bug names it in `testId`.
+ *   test-run-<n>.json   Report.results: exact per-TC status from `tests` when present;
+ *                       older reports without it: a TC fails when a bug names it in `testId`.
  * Parsing is lenient: unknown lines are ignored, so a half-written doc still renders.
  */
 
@@ -69,12 +70,29 @@ export interface LatestResults {
   path: string;
   failed: number;
   bugs: { testId?: string }[];
+  tests?: TestResult[];
+}
+
+/** A TC may map to several test functions (unit + e2e): failed beats passed beats skipped. */
+function statusFromTests(tests: TestResult[]): Map<string, TestCaseStatus> {
+  const rank: Record<TestResult["status"], number> = { failed: 3, passed: 2, skipped: 1 };
+  const out = new Map<string, TestCaseStatus>();
+  for (const t of tests) {
+    const prev = out.get(t.id) as TestResult["status"] | undefined;
+    if (!prev || rank[t.status] > rank[prev]) out.set(t.id, t.status);
+  }
+  return out;
 }
 
 export function buildTraceability(spec: string | null, testPlan: string | null, latest: LatestResults | null): Traceability {
   const coverage = testPlan ? parseTestPlan(testPlan) : new Map<string, Set<string>>();
+  const perTest = latest?.tests ? statusFromTests(latest.tests) : null;
   const failing = new Set((latest?.bugs ?? []).map((b) => b.testId).filter((x): x is string => Boolean(x)));
-  const statusOf = (tc: string): TestCaseStatus => (!latest ? "not_run" : failing.has(tc) ? "failed" : "passed");
+  const statusOf = (tc: string): TestCaseStatus => {
+    if (!latest) return "not_run";
+    if (perTest) return perTest.get(tc) ?? "not_run"; // exact: a TC missing from the run did not run
+    return failing.has(tc) ? "failed" : "passed";
+  };
 
   return {
     requirements: (spec ? parseSpec(spec) : []).map((r) => ({
@@ -85,6 +103,7 @@ export function buildTraceability(spec: string | null, testPlan: string | null, 
       })),
     })),
     report: latest?.path ?? null,
+    basis: !latest ? null : perTest ? "tests" : "bugs",
     docs: { spec: spec !== null, testPlan: testPlan !== null },
   };
 }

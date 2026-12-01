@@ -257,7 +257,7 @@ export const PreviewStatus = z.object({
 export type PreviewStatus = z.infer<typeof PreviewStatus>;
 
 /** REQ → AC → TC → result, parsed from docs/SPEC.md, docs/TEST_PLAN.md and the latest report. */
-export const TestCaseStatus = z.enum(["passed", "failed", "not_run"]);
+export const TestCaseStatus = z.enum(["passed", "failed", "skipped", "not_run"]);
 export type TestCaseStatus = z.infer<typeof TestCaseStatus>;
 export const Traceability = z.object({
   requirements: z.array(
@@ -276,6 +276,11 @@ export const Traceability = z.object({
   ),
   /** Report the statuses come from (e.g. docs/reports/test-run-3.json), or null if none yet. */
   report: z.string().nullable(),
+  /**
+   * "tests": exact, from the report's per-test list; "bugs": derived (a TC fails when a bug names
+   * it), for reports without that list; null: no report yet.
+   */
+  basis: z.enum(["tests", "bugs"]).nullable(),
   docs: z.object({ spec: z.boolean(), testPlan: z.boolean() }),
 });
 export type Traceability = z.infer<typeof Traceability>;

@@ -1,5 +1,7 @@
 # ac2 — Agentic Coding Workflow
 
+[![CI](https://github.com/rosszfej/agentic_coding/actions/workflows/ci.yml/badge.svg)](https://github.com/rosszfej/agentic_coding/actions/workflows/ci.yml)
+
 A locally hosted web app where you chat with an Orchestrator agent that builds a project
 through Specifier, Test Case Writer, Coder and Tester sub-agents. See [SPEC.md](SPEC.md).
 
@@ -27,6 +29,12 @@ pnpm test:e2e     # builds, then a Playwright smoke test against the production 
 pnpm build && NODE_ENV=production pnpm start   # one process serving API + built UI on :4310
 pnpm db:generate  # after editing apps/server/src/db/schema.ts: writes a new migration to apps/server/drizzle/
 ```
+
+### CI (`.github/workflows/`)
+- `ci.yml`: on every push to `master` and every PR — typecheck, unit tests and build on Node 22,
+  plus the Playwright smoke test with Playwright's Chromium (traces uploaded on failure).
+- `workspace-image.yml`: when `docker/`, the runner or the lockfile change — builds the workspace
+  image and checks its tools and that the entrypoint refuses to start without the proxy.
 
 ### Running a sub-agent without the Orchestrator (M2 CLI)
 Set a credential first (Settings page, or `PUT /api/settings`), then:

@@ -62,6 +62,7 @@ function Doc({ projectId, path }: { projectId: string; path: string }) {
 const TC_WORD: Record<TestCaseStatus, { word: string; tone: "ok" | "error" | "neutral" }> = {
   passed: { word: "PASS", tone: "ok" },
   failed: { word: "FAIL", tone: "error" },
+  skipped: { word: "SKIP", tone: "neutral" },
   not_run: { word: "NOT RUN", tone: "neutral" },
 };
 
@@ -74,7 +75,11 @@ function TraceabilityTable({ projectId }: { projectId: string }) {
   return (
     <div className="max-h-[65vh] overflow-auto">
       <p className="mb-2 text-text-dim">
-        {t.data.report ? `Results from ${t.data.report}: a test case fails when a bug of that run names it.` : "No test run yet."}
+        {!t.data.report
+          ? "No test run yet."
+          : t.data.basis === "tests"
+            ? `Results from ${t.data.report}.`
+            : `Results from ${t.data.report} (estimated: this report has no per-test list, so a test case counts as failed when a bug names it).`}
         {!t.data.docs.testPlan && " No docs/TEST_PLAN.md yet."}
       </p>
       <table className="w-full border-collapse">

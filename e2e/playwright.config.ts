@@ -22,6 +22,7 @@ export default defineConfig({
     channel: process.env.AC2_E2E_CHANNEL ?? "chrome",
     trace: "retain-on-failure",
   },
+  outputDir: "test-results",
   webServer: {
     command: "node ../apps/server/dist/main.js",
     url: `http://127.0.0.1:${PORT}/api/health`,

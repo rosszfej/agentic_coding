@@ -12,11 +12,25 @@ export const Bug = z.object({
 });
 export type Bug = z.infer<typeof Bug>;
 
+/** One executed test case (unit or e2e), as produced by the Tester's results script. */
+export const TestResult = z.object({
+  /** TC id parsed from the test name ("TC-012 …"), or the full title when it has none. */
+  id: z.string(),
+  title: z.string(),
+  file: z.string().optional(),
+  level: z.enum(["unit", "e2e"]),
+  /** Flaky tests (passed only on retry) count as failed. */
+  status: z.enum(["passed", "failed", "skipped"]),
+});
+export type TestResult = z.infer<typeof TestResult>;
+
 export const TestResults = z.object({
   passed: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
   skipped: z.number().int().nonnegative(),
   bugs: z.array(Bug),
+  /** Per-test outcomes. Optional for reports written before it existed. */
+  tests: z.array(TestResult).optional(),
 });
 export type TestResults = z.infer<typeof TestResults>;
 

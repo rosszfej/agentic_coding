@@ -70,7 +70,14 @@ const run = (id: string, agent: Run["agent"], status: Run["status"], extra: Part
 const TESTER = run("r3", "tester", "done", {
   report: {
     status: "done", summary: "Run 2: 9/10", artifacts: [],
-    results: { passed: 9, failed: 1, skipped: 0, bugs: [{ id: "BUG-1", testId: "TC-002", severity: "major", title: "Filter broken", steps: "1. click", expected: "hidden", actual: "shown" }] },
+    results: {
+      passed: 9, failed: 1, skipped: 0,
+      bugs: [{ id: "BUG-1", testId: "TC-002", severity: "major", title: "Filter broken", steps: "1. click", expected: "hidden", actual: "shown" }],
+      tests: [
+        { id: "TC-001", title: "TC-001 adds", file: "tests/unit/a.test.ts", level: "unit", status: "passed" },
+        { id: "TC-002", title: "TC-002 filter", file: "tests/e2e/f.spec.ts", level: "e2e", status: "failed" },
+      ],
+    },
   },
 });
 
@@ -90,6 +97,7 @@ beforeEach(() => {
     "GET /api/projects/p1/files": () => ({ entries: [{ path: "docs", type: "dir" }, { path: "docs/SPEC.md", type: "file", size: 10 }], truncated: false }),
     "GET /api/projects/p1/traceability": (): Traceability => ({
       report: "docs/reports/test-run-2.json",
+      basis: "tests",
       docs: { spec: true, testPlan: true },
       requirements: [{ id: "REQ-001", title: "Add todos", removed: false, criteria: [
         { id: "AC-001.1", text: "adds", tests: [{ id: "TC-001", status: "passed" }, { id: "TC-002", status: "failed" }] },
@@ -144,6 +152,9 @@ describe("centre tabs", () => {
     expect(latest).toHaveTextContent("FAIL1");
     expect(screen.getByText(/BUG-1 Filter broken/)).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Test results of 1 runs" })).toBeInTheDocument();
+    const cases = screen.getByRole("region", { name: "Test cases" });
+    expect(within(cases).getByText("Test cases (2, 1 failing)")).toBeInTheDocument();
+    expect(within(cases).getAllByRole("listitem")[0]).toHaveTextContent(/FAIL.*TC-002 filter/); // failures first
   });
 
   it("Docs tab: traceability REQ → AC → TC → result, flags criteria without tests", async () => {

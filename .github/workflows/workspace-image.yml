@@ -1,0 +1,54 @@
+# Builds the workspace image when it or the runner inside it changes, so a broken Dockerfile
+# or runner bundle is caught before someone presses "Build workspace image".
+name: Workspace image
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - docker/**
+      - packages/runner/**
+      - packages/shared/**
+      - pnpm-lock.yaml
+  pull_request:
+    paths:
+      - docker/**
+      - packages/runner/**
+      - packages/shared/**
+      - pnpm-lock.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Bundle the runner
+        run: pnpm --filter @ac2/runner build
+      - name: Build ac2-workspace
+        run: >
+          docker build -f docker/workspace.Dockerfile
+          --build-arg SDK_VERSION="$(cat packages/runner/dist/sdk-version.txt)"
+          --build-arg UID="$(id -u)" --build-arg GID="$(id -g)"
+          -t ac2-workspace:ci .
+      - name: Smoke-check the image
+        run: |
+          docker run --rm --entrypoint sh ac2-workspace:ci -c '
+            set -e
+            node --version; pnpm --version; git --version
+            test -f /opt/ac2-runner/index.js
+            test -x /usr/local/bin/ac2-entrypoint
+            command -v iptables setpriv pkill
+            test -n "$AC2_PLAYWRIGHT_VERSION" && ls /ms-playwright | grep -q chromium'
+          # Without AC2_PROXY_PORT the entrypoint must refuse to start (fail closed).
+          if docker run --rm ac2-workspace:ci; then echo "entrypoint started without a proxy" && exit 1; fi

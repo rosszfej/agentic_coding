@@ -1,0 +1,365 @@
+{
+ "config": {
+  "configFile": "/workspace/playwright.config.mjs",
+  "rootDir": "/workspace/tests/e2e",
+  "failOnFlakyTests": false,
+  "forbidOnly": false,
+  "fullyParallel": false,
+  "globalSetup": null,
+  "globalTeardown": null,
+  "globalTimeout": 0,
+  "grep": {},
+  "grepInvert": null,
+  "maxFailures": 0,
+  "metadata": {
+   "actualWorkers": 1
+  },
+  "preserveOutput": "always",
+  "projects": [
+   {
+    "outputDir": "/workspace/test-results",
+    "repeatEach": 1,
+    "retries": 1,
+    "metadata": {
+     "actualWorkers": 1
+    },
+    "id": "",
+    "name": "",
+    "testDir": "/workspace/tests/e2e",
+    "testIgnore": [],
+    "testMatch": [
+     "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+    ],
+    "timeout": 30000
+   }
+  ],
+  "filteredProjects": [
+   {
+    "grep": {},
+    "grepInvert": null,
+    "outputDir": "/workspace/test-results",
+    "repeatEach": 1,
+    "retries": 1,
+    "metadata": {
+     "actualWorkers": 1
+    },
+    "name": "",
+    "testDir": "/workspace/tests/e2e",
+    "snapshotDir": "/workspace/tests/e2e",
+    "testIgnore": [],
+    "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+    "timeout": 30000,
+    "use": {},
+    "dependencies": [],
+    "ignoreSnapshots": false,
+    "__projectId": ""
+   }
+  ],
+  "quiet": false,
+  "reporter": [
+   [
+    "json"
+   ]
+  ],
+  "reportSlowTests": {
+   "max": 5,
+   "threshold": 300000
+  },
+  "shard": null,
+  "tags": [],
+  "updateSnapshots": "default",
+  "updateSourceMethod": "patch",
+  "version": "1.65.1",
+  "workers": 1,
+  "webServer": null
+ },
+ "suites": [
+  {
+   "title": "filter.spec.ts",
+   "file": "filter.spec.ts",
+   "column": 0,
+   "line": 0,
+   "specs": [
+    {
+     "title": "TC-010 shows the list",
+     "ok": true,
+     "tags": [],
+     "tests": [
+      {
+       "timeout": 30000,
+       "annotations": [],
+       "expectedStatus": "passed",
+       "projectId": "",
+       "projectName": "",
+       "results": [
+        {
+         "workerIndex": 0,
+         "parallelIndex": 0,
+         "status": "passed",
+         "duration": 2,
+         "errors": [],
+         "stdout": [],
+         "stderr": [],
+         "retry": 0,
+         "startTime": "2026-12-01T11:22:54.551Z",
+         "annotations": [],
+         "attachments": []
+        }
+       ],
+       "status": "expected"
+      }
+     ],
+     "id": "ed23e33daf90fda383e3-fa2aece63ea4487cd0e3",
+     "file": "filter.spec.ts",
+     "line": 2,
+     "column": 1
+    },
+    {
+     "title": "TC-011 filters completed",
+     "ok": false,
+     "tags": [],
+     "tests": [
+      {
+       "timeout": 30000,
+       "annotations": [],
+       "expectedStatus": "passed",
+       "projectId": "",
+       "projectName": "",
+       "results": [
+        {
+         "workerIndex": 0,
+         "parallelIndex": 0,
+         "status": "failed",
+         "duration": 1,
+         "error": {
+          "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m2\u001b[39m\nReceived: \u001b[31m1\u001b[39m",
+          "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m2\u001b[39m\nReceived: \u001b[31m1\u001b[39m\n    at /workspace/tests/e2e/filter.spec.ts:3:50",
+          "location": {
+           "file": "/workspace/tests/e2e/filter.spec.ts",
+           "column": 50,
+           "line": 3
+          },
+          "snippet": " \u001b[90m 1 |\u001b[39m \u001b[36mimport\u001b[39m { expect\u001b[33m,\u001b[39m test } \u001b[36mfrom\u001b[39m \u001b[32m\"@playwright/test\"\u001b[39m\u001b[33m;\u001b[39m\n \u001b[90m 2 |\u001b[39m test(\u001b[32m\"TC-010 shows the list\"\u001b[39m\u001b[33m,\u001b[39m () \u001b[33m=>\u001b[39m expect(\u001b[35m1\u001b[39m)\u001b[33m.\u001b[39mtoBe(\u001b[35m1\u001b[39m))\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 3 |\u001b[39m test(\u001b[32m\"TC-011 filters completed\"\u001b[39m\u001b[33m,\u001b[39m () \u001b[33m=>\u001b[39m expect(\u001b[35m1\u001b[39m)\u001b[33m.\u001b[39mtoBe(\u001b[35m2\u001b[39m))\u001b[33m;\u001b[39m\n \u001b[90m   |\u001b[39m                                                  \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 4 |\u001b[39m test\u001b[33m.\u001b[39mskip(\u001b[32m\"TC-012 clears completed\"\u001b[39m\u001b[33m,\u001b[39m () \u001b[33m=>\u001b[39m {})\u001b[33m;\u001b[39m\n \u001b[90m 5 |\u001b[39m test(\u001b[32m\"TC-013 flaky reload\"\u001b[39m\u001b[33m,\u001b[39m ({}\u001b[33m,\u001b[39m info) \u001b[33m=>\u001b[39m expect(info\u001b[33m.\u001b[39mretry)\u001b[33m.\u001b[39mtoBe(\u001b[35m1\u001b[39m))\u001b[33m;\u001b[39m\n \u001b[90m 6 |\u001b[39m"
+         },
+         "errors": [
+          {
+           "location": {
+            "file": "/workspace/tests/e2e/filter.spec.ts",
+            "column": 50,
+            "line": 3
+           },
+           "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m2\u001b[39m\nReceived: \u001b[31m1\u001b[39m\n\n  1 | import { expect, test } from \"@playwright/test\";\n  2 | test(\"TC-010 shows the list\", () => expect(1).toBe(1));\n> 3 | test(\"TC-011 filters completed\", () => expect(1).toBe(2));\n    |                                                  ^\n  4 | test.skip(\"TC-012 clears completed\", () => {});\n  5 | test(\"TC-013 flaky reload\", ({}, info) => expect(info.retry).toBe(1));\n  6 |\n    at /workspace/tests/e2e/filter.spec.ts:3:50"
+          }
+         ],
+         "stdout": [],
+         "stderr": [],
+         "retry": 0,
+         "startTime": "2026-12-01T11:22:54.569Z",
+         "annotations": [],
+         "attachments": [
+          {
+           "name": "error-context",
+           "contentType": "text/markdown",
+           "path": "/workspace/test-results/filter-TC-011-filters-completed/error-context.md"
+          }
+         ],
+         "errorLocation": {
+          "file": "/workspace/tests/e2e/filter.spec.ts",
+          "column": 50,
+          "line": 3
+         }
+        },
+        {
+         "workerIndex": 1,
+         "parallelIndex": 0,
+         "status": "failed",
+         "duration": 3,
+         "error": {
+          "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m2\u001b[39m\nReceived: \u001b[31m1\u001b[39m",
+          "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m2\u001b[39m\nReceived: \u001b[31m1\u001b[39m\n    at /workspace/tests/e2e/filter.spec.ts:3:50",
+          "location": {
+           "file": "/workspace/tests/e2e/filter.spec.ts",
+           "column": 50,
+           "line": 3
+          },
+          "snippet": " \u001b[90m 1 |\u001b[39m \u001b[36mimport\u001b[39m { expect\u001b[33m,\u001b[39m test } \u001b[36mfrom\u001b[39m \u001b[32m\"@playwright/test\"\u001b[39m\u001b[33m;\u001b[39m\n \u001b[90m 2 |\u001b[39m test(\u001b[32m\"TC-010 shows the list\"\u001b[39m\u001b[33m,\u001b[39m () \u001b[33m=>\u001b[39m expect(\u001b[35m1\u001b[39m)\u001b[33m.\u001b[39mtoBe(\u001b[35m1\u001b[39m))\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 3 |\u001b[39m test(\u001b[32m\"TC-011 filters completed\"\u001b[39m\u001b[33m,\u001b[39m () \u001b[33m=>\u001b[39m expect(\u001b[35m1\u001b[39m)\u001b[33m.\u001b[39mtoBe(\u001b[35m2\u001b[39m))\u001b[33m;\u001b[39m\n \u001b[90m   |\u001b[39m                                                  \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 4 |\u001b[39m test\u001b[33m.\u001b[39mskip(\u001b[32m\"TC-012 clears completed\"\u001b[39m\u001b[33m,\u001b[39m () \u001b[33m=>\u001b[39m {})\u001b[33m;\u001b[39m\n \u001b[90m 5 |\u001b[39m test(\u001b[32m\"TC-013 flaky reload\"\u001b[39m\u001b[33m,\u001b[39m ({}\u001b[33m,\u001b[39m info) \u001b[33m=>\u001b[39m expect(info\u001b[33m.\u001b[39mretry)\u001b[33m.\u001b[39mtoBe(\u001b[35m1\u001b[39m))\u001b[33m;\u001b[39m\n \u001b[90m 6 |\u001b[39m"
+         },
+         "errors": [
+          {
+           "location": {
+            "file": "/workspace/tests/e2e/filter.spec.ts",
+            "column": 50,
+            "line": 3
+           },
+           "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m2\u001b[39m\nReceived: \u001b[31m1\u001b[39m\n\n  1 | import { expect, test } from \"@playwright/test\";\n  2 | test(\"TC-010 shows the list\", () => expect(1).toBe(1));\n> 3 | test(\"TC-011 filters completed\", () => expect(1).toBe(2));\n    |                                                  ^\n  4 | test.skip(\"TC-012 clears completed\", () => {});\n  5 | test(\"TC-013 flaky reload\", ({}, info) => expect(info.retry).toBe(1));\n  6 |\n    at /workspace/tests/e2e/filter.spec.ts:3:50"
+          }
+         ],
+         "stdout": [],
+         "stderr": [],
+         "retry": 1,
+         "startTime": "2026-12-01T11:22:54.854Z",
+         "annotations": [],
+         "attachments": [
+          {
+           "name": "error-context",
+           "contentType": "text/markdown",
+           "path": "/workspace/test-results/filter-TC-011-filters-completed-retry1/error-context.md"
+          }
+         ],
+         "errorLocation": {
+          "file": "/workspace/tests/e2e/filter.spec.ts",
+          "column": 50,
+          "line": 3
+         }
+        }
+       ],
+       "status": "unexpected"
+      }
+     ],
+     "id": "ed23e33daf90fda383e3-fcc88d923dcf0dbb5347",
+     "file": "filter.spec.ts",
+     "line": 3,
+     "column": 1
+    },
+    {
+     "title": "TC-012 clears completed",
+     "ok": true,
+     "tags": [],
+     "tests": [
+      {
+       "timeout": 30000,
+       "annotations": [
+        {
+         "type": "skip",
+         "location": {
+          "file": "/workspace/tests/e2e/filter.spec.ts",
+          "line": 4,
+          "column": 6
+         }
+        }
+       ],
+       "expectedStatus": "skipped",
+       "projectId": "",
+       "projectName": "",
+       "results": [
+        {
+         "workerIndex": 2,
+         "parallelIndex": 0,
+         "status": "skipped",
+         "duration": 0,
+         "errors": [],
+         "stdout": [],
+         "stderr": [],
+         "retry": 0,
+         "startTime": "2026-12-01T11:22:55.155Z",
+         "annotations": [
+          {
+           "type": "skip",
+           "location": {
+            "file": "/workspace/tests/e2e/filter.spec.ts",
+            "line": 4,
+            "column": 6
+           }
+          }
+         ],
+         "attachments": []
+        }
+       ],
+       "status": "skipped"
+      }
+     ],
+     "id": "ed23e33daf90fda383e3-1a50c1d0f782965d3247",
+     "file": "filter.spec.ts",
+     "line": 4,
+     "column": 6
+    },
+    {
+     "title": "TC-013 flaky reload",
+     "ok": true,
+     "tags": [],
+     "tests": [
+      {
+       "timeout": 30000,
+       "annotations": [],
+       "expectedStatus": "passed",
+       "projectId": "",
+       "projectName": "",
+       "results": [
+        {
+         "workerIndex": 2,
+         "parallelIndex": 0,
+         "status": "failed",
+         "duration": 3,
+         "error": {
+          "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m1\u001b[39m\nReceived: \u001b[31m0\u001b[39m",
+          "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m1\u001b[39m\nReceived: \u001b[31m0\u001b[39m\n    at /workspace/tests/e2e/filter.spec.ts:5:62",
+          "location": {
+           "file": "/workspace/tests/e2e/filter.spec.ts",
+           "column": 62,
+           "line": 5
+          },
+          "snippet": " \u001b[90m 3 |\u001b[39m test(\u001b[32m\"TC-011 filters completed\"\u001b[39m\u001b[33m,\u001b[39m () \u001b[33m=>\u001b[39m expect(\u001b[35m1\u001b[39m)\u001b[33m.\u001b[39mtoBe(\u001b[35m2\u001b[39m))\u001b[33m;\u001b[39m\n \u001b[90m 4 |\u001b[39m test\u001b[33m.\u001b[39mskip(\u001b[32m\"TC-012 clears completed\"\u001b[39m\u001b[33m,\u001b[39m () \u001b[33m=>\u001b[39m {})\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 5 |\u001b[39m test(\u001b[32m\"TC-013 flaky reload\"\u001b[39m\u001b[33m,\u001b[39m ({}\u001b[33m,\u001b[39m info) \u001b[33m=>\u001b[39m expect(info\u001b[33m.\u001b[39mretry)\u001b[33m.\u001b[39mtoBe(\u001b[35m1\u001b[39m))\u001b[33m;\u001b[39m\n \u001b[90m   |\u001b[39m                                                              \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 6 |\u001b[39m"
+         },
+         "errors": [
+          {
+           "location": {
+            "file": "/workspace/tests/e2e/filter.spec.ts",
+            "column": 62,
+            "line": 5
+           },
+           "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m1\u001b[39m\nReceived: \u001b[31m0\u001b[39m\n\n  3 | test(\"TC-011 filters completed\", () => expect(1).toBe(2));\n  4 | test.skip(\"TC-012 clears completed\", () => {});\n> 5 | test(\"TC-013 flaky reload\", ({}, info) => expect(info.retry).toBe(1));\n    |                                                              ^\n  6 |\n    at /workspace/tests/e2e/filter.spec.ts:5:62"
+          }
+         ],
+         "stdout": [],
+         "stderr": [],
+         "retry": 0,
+         "startTime": "2026-12-01T11:22:55.155Z",
+         "annotations": [],
+         "attachments": [
+          {
+           "name": "error-context",
+           "contentType": "text/markdown",
+           "path": "/workspace/test-results/filter-TC-013-flaky-reload/error-context.md"
+          }
+         ],
+         "errorLocation": {
+          "file": "/workspace/tests/e2e/filter.spec.ts",
+          "column": 62,
+          "line": 5
+         }
+        },
+        {
+         "workerIndex": 3,
+         "parallelIndex": 0,
+         "status": "passed",
+         "duration": 2,
+         "errors": [],
+         "stdout": [],
+         "stderr": [],
+         "retry": 1,
+         "startTime": "2026-12-01T11:22:55.458Z",
+         "annotations": [],
+         "attachments": []
+        }
+       ],
+       "status": "flaky"
+      }
+     ],
+     "id": "ed23e33daf90fda383e3-f49199bf09e8b1407db5",
+     "file": "filter.spec.ts",
+     "line": 5,
+     "column": 1
+    }
+   ]
+  }
+ ],
+ "errors": [],
+ "stats": {
+  "startTime": "2026-12-01T11:22:54.255Z",
+  "duration": 1232.476,
+  "expected": 1,
+  "skipped": 1,
+  "unexpected": 1,
+  "flaky": 1
+ }
+}

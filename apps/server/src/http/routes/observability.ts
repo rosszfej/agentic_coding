@@ -72,7 +72,9 @@ export const observabilityRoutes =
       return buildTraceability(
         await readOrNull("docs/SPEC.md"),
         await readOrNull("docs/TEST_PLAN.md"),
-        parsed?.success && latestPath ? { path: latestPath, failed: parsed.data.failed, bugs: parsed.data.bugs } : null,
+        parsed?.success && latestPath
+          ? { path: latestPath, failed: parsed.data.failed, bugs: parsed.data.bugs, ...(parsed.data.tests ? { tests: parsed.data.tests } : {}) }
+          : null,
       );
     });
 

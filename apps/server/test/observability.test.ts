@@ -53,7 +53,29 @@ describe("traceability parsing", () => {
       { id: "TC-002", status: "failed" },
     ]);
     expect(buildTraceability(SPEC, PLAN, null).requirements[0]!.criteria[0]!.tests[0]!.status).toBe("not_run");
-    expect(buildTraceability(null, null, null)).toEqual({ requirements: [], report: null, docs: { spec: false, testPlan: false } });
+    expect(buildTraceability(null, null, null)).toEqual({ requirements: [], report: null, basis: null, docs: { spec: false, testPlan: false } });
+  });
+
+  it("uses exact per-test results when the report has them", () => {
+    const t = buildTraceability(SPEC, PLAN, {
+      path: "docs/reports/test-run-3.json",
+      failed: 1,
+      bugs: [],
+      tests: [
+        { id: "TC-001", title: "TC-001 adds (unit)", level: "unit", status: "passed" },
+        { id: "TC-001", title: "TC-001 adds (e2e)", level: "e2e", status: "failed" }, // failed wins
+        { id: "TC-003", title: "TC-003 blank", level: "unit", status: "skipped" },
+        { id: "TC-004", title: "TC-004 filter", level: "e2e", status: "passed" },
+      ],
+    });
+    expect(t.basis).toBe("tests");
+    const [r1, , r3] = t.requirements;
+    expect(r1!.criteria[0]!.tests).toEqual([
+      { id: "TC-001", status: "failed" },
+      { id: "TC-002", status: "not_run" }, // planned but not executed
+    ]);
+    expect(r1!.criteria[1]!.tests).toEqual([{ id: "TC-003", status: "skipped" }]);
+    expect(r3!.criteria[0]!.tests).toEqual([{ id: "TC-004", status: "passed" }]);
   });
 
   it("picks the highest-numbered report", () => {
