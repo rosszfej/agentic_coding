@@ -1,6 +1,11 @@
 {
   "name": "ac2",
   "private": true,
+  "license": "MIT",
+  "contributors": [
+    "jot",
+    "Mihályi Szabolcs"
+  ],
   "type": "module",
   "packageManager": "pnpm@12.25.1",
   "engines": {

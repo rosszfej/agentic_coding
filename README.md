@@ -134,3 +134,7 @@ apps/web          React + Vite + TanStack Query + react-router
 skills/           default skills (seed data)
 e2e/              Playwright smoke test of ac2 itself (production build, throwaway data dir)
 ```
+
+## License
+
+[MIT](LICENSE) © 2026 jot and Mihályi Szabolcs. You may use, change and redistribute the code, including commercially, as long as every copy keeps the copyright notice with the authors' names and the licence text.
