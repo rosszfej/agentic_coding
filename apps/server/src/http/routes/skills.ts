@@ -4,6 +4,7 @@ import {
   AgentId,
   AgentSettingsUpdate,
   SkillContent,
+  SkillImportRequest,
   SkillOverrideSet,
   SkillRestore,
   type AgentSettings,
@@ -13,20 +14,19 @@ import {
   type SkillSummary,
 } from "@ac2/shared";
 import type { AppContext } from "../../context.js";
-import { HttpError, parse } from "../errors.js";
+import { parse } from "../errors.js";
 
 const NameParams = z.object({ name: z.string().min(1) });
 const AgentParams = z.object({ agent: AgentId });
 const ProjectSkillParams = z.object({ id: z.string().min(1), name: z.string().min(1) });
 const IdParams = z.object({ id: z.string().min(1) });
-const MAX_ZIP_BYTES = 5 * 1024 * 1024;
+/** ~5 MB zip, base64-encoded. */
+const IMPORT_BODY_LIMIT = 8 * 1024 * 1024;
 
 /** Skills, agents and per-project skill overrides (SPEC §6, §10). */
 export const skillRoutes =
   (ctx: AppContext): FastifyPluginAsync =>
   async (app) => {
-    app.addContentTypeParser("application/zip", { parseAs: "buffer", bodyLimit: MAX_ZIP_BYTES }, (_req, body, done) => done(null, body));
-
     app.get("/skills", async (): Promise<SkillSummary[]> => ctx.skillStore.list());
 
     app.post("/skills", async (req, reply): Promise<SkillDetail> => {
@@ -44,9 +44,9 @@ export const skillRoutes =
         .send(Buffer.from(zip));
     });
 
-    app.post("/skills/import", async (req): Promise<SkillImportResult> => {
-      if (!Buffer.isBuffer(req.body)) throw new HttpError(415, "zip_required", "Send the zip as application/zip");
-      return ctx.skillStore.importZip(new Uint8Array(req.body));
+    app.post("/skills/import", { bodyLimit: IMPORT_BODY_LIMIT }, async (req): Promise<SkillImportResult> => {
+      const { zipBase64 } = parse(SkillImportRequest, req.body);
+      return ctx.skillStore.importZip(new Uint8Array(Buffer.from(zipBase64, "base64")));
     });
 
     app.get("/skills/:name", async (req): Promise<SkillDetail> => ctx.skillStore.get(parse(NameParams, req.params).name));

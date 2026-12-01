@@ -117,7 +117,7 @@ describe("skills, agents and overrides API", () => {
     files["react-a11y/SKILL.md"] = strToU8(LIB("react-a11y"));
     files["designer/SKILL.md"] = strToU8("---\nname: designer\ndescription: x\nac2-kind: role\nac2-agent: coder\n---\nbody");
     files["wrongdir/SKILL.md"] = strToU8(LIB("other-name"));
-    const imp = await h.app.inject({ method: "POST", url: "/api/skills/import", headers: { "content-type": "application/zip" }, payload: Buffer.from(zipSync(files)) });
+    const imp = await h.app.inject({ method: "POST", url: "/api/skills/import", payload: { zipBase64: Buffer.from(zipSync(files)).toString("base64") } });
     const result = imp.json<SkillImportResult>();
     expect(result.created).toEqual(["react-a11y"]);
     expect(result.updated).toEqual(["coder"]);
@@ -126,7 +126,7 @@ describe("skills, agents and overrides API", () => {
     expect((await call<SkillDetail>("GET", "/api/skills/coder")).body.latest).toMatchObject({ number: 2, source: "import" });
     expect(strFromU8(files["coder/SKILL.md"]!)).toContain("IMPORTED.");
 
-    const notZip = await h.app.inject({ method: "POST", url: "/api/skills/import", headers: { "content-type": "application/zip" }, payload: Buffer.from("nope") });
+    const notZip = await h.app.inject({ method: "POST", url: "/api/skills/import", payload: { zipBase64: Buffer.from("nope").toString("base64") } });
     expect(notZip.statusCode).toBe(400);
   });
 

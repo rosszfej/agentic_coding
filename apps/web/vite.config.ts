@@ -11,9 +11,11 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 5173,
+    // changeOrigin: the API only answers to its own Host (SPEC §12.1); the browser's Origin
+    // stays the Vite origin, which the server accepts outside production.
     proxy: {
-      "/api": API_TARGET,
-      "/ws": { target: API_TARGET, ws: true },
+      "/api": { target: API_TARGET, changeOrigin: true },
+      "/ws": { target: API_TARGET, ws: true, changeOrigin: true },
     },
   },
   test: {

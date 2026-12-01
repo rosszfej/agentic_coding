@@ -13,6 +13,10 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "db:generate": "pnpm --filter @ac2/server db:generate",
-    "cli": "pnpm --filter @ac2/server cli"
+    "cli": "pnpm --filter @ac2/server cli",
+    "test:e2e": "pnpm build && playwright test -c e2e/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
   }
 }

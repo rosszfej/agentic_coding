@@ -83,6 +83,23 @@ describe("Settings page", () => {
     expect(await screen.findByText("OK (812 ms)")).toBeInTheDocument();
   });
 
+  it("defaults form: clean until edited, confirms the save", async () => {
+    handlers["PUT /api/settings"] = (init) => {
+      const body = JSON.parse(String(init?.body)) as { settings: Partial<typeof DEFAULT_SETTINGS> };
+      return settingsResponse({ settings: { ...DEFAULT_SETTINGS, ...body.settings } });
+    };
+    renderAt("/settings");
+    const save = await screen.findByRole("button", { name: "Save defaults" });
+    expect(save).toBeDisabled();
+    const rounds = screen.getByLabelText("Max fix rounds");
+    await userEvent.clear(rounds);
+    await userEvent.type(rounds, "7");
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(save).toBeDisabled();
+  });
+
   it("edits the egress allowlist one domain per line", async () => {
     let sent: { settings?: { egressAllowlist?: string[] } } | undefined;
     handlers["PUT /api/settings"] = (init) => {

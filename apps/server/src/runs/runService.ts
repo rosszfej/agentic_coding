@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import {
   LIBRARY_SKILLS_DIR,
@@ -23,6 +23,7 @@ import type { EventBus } from "../events/eventBus.js";
 import { HttpError } from "../http/errors.js";
 import { CREDENTIAL_ENV, credentialFor } from "../llm/credentials.js";
 import type { RunTokenRegistry } from "../proxy/tokens.js";
+import { QueueCancelledError, type RunQueue } from "./runQueue.js";
 import type { ProjectService } from "../projects/projectService.js";
 import type { SecretStore } from "../secrets/secretStore.js";
 import type { SettingsService } from "../settings/settingsService.js";
@@ -42,6 +43,10 @@ interface ActiveRun {
   stopReason: StopReason | null;
   /** Next run_events sequence number (runner lines and proxy events share it). */
   seq: number;
+  /** false while waiting in the queue. */
+  started: boolean;
+  /** Aborts the wait for a queue slot (Stop on a queued run). */
+  cancelQueue: AbortController;
 }
 
 /** No agent gets WebFetch (SPEC §6.4): it needs open egress and is the main injection vector. */
@@ -68,6 +73,8 @@ export interface RunServiceDeps {
   tokens: RunTokenRegistry;
   /** ANTHROPIC_BASE_URL as seen from inside a container, e.g. http://host.docker.internal:4311. */
   proxyBaseUrl: string;
+  /** Concurrency gate (SPEC §4.5). */
+  queue: RunQueue;
   /** Grace period between TERM and KILL when stopping a run. */
   killGraceMs?: number;
 }
@@ -101,23 +108,30 @@ export class RunService {
         agent: input.agent,
         kind: input.kind,
         task: input.task,
-        status: "running",
+        status: "queued",
         model: agent.model,
         skillVersionId: role.versionId,
-        startedAt: new Date().toISOString(),
+        queuedAt: new Date().toISOString(),
       })
       .run();
     this.d.projects.touch(projectId);
-    events.publish("run.started", projectId, this.get(runId));
+    events.publish("run.queued", projectId, this.get(runId));
 
     const target: WorkspaceTarget = { projectId, dir: this.d.projects.dirOf(project) };
-    const active: ActiveRun = { projectId, target, stopReason: null, seq: 0 };
+    const active: ActiveRun = { projectId, target, stopReason: null, seq: 0, started: false, cancelQueue: new AbortController() };
     this.active.set(runId, active);
 
     let result: RunResult | null = null;
     let failure: string | null = null;
     let timer: NodeJS.Timeout | undefined;
+    let release: (() => void) | null = null;
     try {
+      // SPEC §4.5: global and per-project caps; excess runs wait here (FIFO), shown as QUEUED.
+      release = await this.d.queue.acquire(projectId, active.cancelQueue.signal);
+      active.started = true;
+      db.update(runs).set({ status: "running", startedAt: new Date().toISOString() }).where(eq(runs.id, runId)).run();
+      events.publish("run.started", projectId, this.get(runId));
+
       // Fail fast if the mode has no credential; the credential itself stays on the host:
       // the container gets a per-run token that only the ac2 proxy accepts (SPEC §4.6).
       const mode = this.d.settings.get().llmMode;
@@ -167,10 +181,13 @@ export class RunService {
       const exitCode = await handle.done;
       if (!result) failure = `runner exited (code ${exitCode ?? "?"}) without a result${stderr ? `: ${stderr.trim().slice(-500)}` : ""}`;
     } catch (err) {
-      failure = err instanceof Error ? err.message : String(err);
-      this.d.log.error({ runId, err }, "run failed");
+      if (!(err instanceof QueueCancelledError)) {
+        failure = err instanceof Error ? err.message : String(err);
+        this.d.log.error({ runId, err }, "run failed");
+      }
     } finally {
       clearTimeout(timer);
+      release?.();
       this.d.tokens.revoke(runId);
       this.active.delete(runId);
     }
@@ -205,6 +222,10 @@ export class RunService {
     if (!active || active.stopReason) return;
     active.stopReason = reason;
     this.d.log.info({ runId, reason }, "stopping run");
+    if (!active.started) {
+      active.cancelQueue.abort(); // never started: nothing runs in the container
+      return;
+    }
     await this.d.runtime.signalRun(active.target, runId, "TERM").catch(() => undefined);
     setTimeout(() => {
       if (this.active.has(runId)) void this.d.runtime.signalRun(active.target, runId, "KILL").catch(() => undefined);
@@ -232,7 +253,7 @@ export class RunService {
       .select()
       .from(runs)
       .where(eq(runs.projectId, projectId))
-      .orderBy(desc(runs.startedAt))
+      .orderBy(sql`coalesce(${runs.queuedAt}, ${runs.startedAt}) desc`, sql`rowid desc`)
       .all()
       .map((r) => this.toDto(r));
   }
@@ -324,6 +345,7 @@ function toDto(row: RunRow): Omit<Run, "skillVersion"> {
     skillVersionId: row.skillVersionId,
     report: row.reportJson ?? null,
     commitSha: row.commitSha,
+    queuedAt: row.queuedAt ?? row.startedAt,
     startedAt: row.startedAt,
     finishedAt: row.finishedAt,
   };

@@ -3,12 +3,13 @@
 A locally hosted web app where you chat with an Orchestrator agent that builds a project
 through Specifier, Test Case Writer, Coder and Tester sub-agents. See [SPEC.md](SPEC.md).
 
-**Status:** M1–M5 done. Create a project from an idea in the web UI; the Orchestrator plans,
+**Status:** MVP milestones M1–M6 done. Create a project from an idea in the web UI; the Orchestrator plans,
 delegates to sub-agents in per-project Docker containers, and asks for approval at the enabled
 gates. The workspace shows live activity lanes, docs with REQ → AC → TC traceability, files and
 git diffs, test results and a preview of the app. Skills are edited in the UI with immutable
 versions, diff, restore, reset, per-project pins/copies and zip import/export; the Agents page sets
-models, limits, tools, library skills and write policies. M6 (queue, hardening) is next.
+models, limits, tools, library skills and write policies. Runs queue behind global and
+per-project caps; the API only answers to its own Host/Origin.
 
 ## Requirements
 - Node.js ≥ 22
@@ -22,6 +23,7 @@ pnpm install
 pnpm dev          # server on 127.0.0.1:4310 (tsx watch) + web on 127.0.0.1:5173 (Vite, proxies /api and /ws)
 pnpm test         # vitest in every package
 pnpm typecheck
+pnpm test:e2e     # builds, then a Playwright smoke test against the production server (uses installed Chrome)
 pnpm build && NODE_ENV=production pnpm start   # one process serving API + built UI on :4310
 pnpm db:generate  # after editing apps/server/src/db/schema.ts: writes a new migration to apps/server/drizzle/
 ```
@@ -48,6 +50,11 @@ The CLI starts its own ac2 proxy, so stop the server while using `cli run` / `cl
 - **Writes:** PreToolUse hook + post-run check (also catches Bash writes and `.gitignore` tricks);
   `.claude/`, `CLAUDE.md`, `.mcp.json`, `.git/` are never writable; `.claude/` is rebuilt before every run.
 - **No git on the host:** repo init and commits run via `docker exec` as `ac2`, hooks disabled.
+- **API access:** every `/api` and `/ws` request must carry an accepted `Host`; an `Origin`, if
+  present, must be the UI's; mutating requests must be `application/json`; no CORS headers. Other
+  websites and the generated app's preview cannot drive ac2 through your browser.
+- **Limits:** runs queue behind `maxConcurrentRuns` (global) and `maxParallelAgents` (per project);
+  fix rounds, runs per chat message, timeouts and max turns are enforced by the server.
 
 | Env var | Default | |
 |---|---|---|
@@ -59,6 +66,8 @@ The CLI starts its own ac2 proxy, so stop the server while using `cli run` / `cl
 | `AC2_PROXY_PORT` | `4311` | ac2 proxy: the only thing a workspace container can reach |
 | `AC2_PROXY_HOST` | `127.0.0.1` | Proxy listen address. OrbStack/Docker Desktop forward `host.docker.internal` to the host's loopback; on Linux set it to the docker bridge IP (e.g. `172.17.0.1`) |
 | `AC2_PROXY_CONTAINER_HOST` | `host.docker.internal` | How containers address the proxy |
+| `AC2_ALLOWED_HOSTS` | – | Extra accepted `Host` values (`host:port`, comma-separated), needed when `AC2_HOST` is not loopback |
+| `AC2_DEV_UI_PORT` | `5173` | Vite dev server whose origin the API accepts outside production |
 | `AC2_LOG_LEVEL` | `info` | |
 
 ## Layout
@@ -84,7 +93,9 @@ apps/server       Fastify API + WebSocket
   src/agents/       default agent settings + write policies (SPEC §5.3, §6.4)
   src/docker/       image build, per-project containers, docker exec of the runner
   src/projects/     project rows + folders (git init, .gitignore, docs/IDEA.md)
-  src/runs/         RunService: RunRequest → exec → persist/broadcast NDJSON → final report
+  src/runs/         RunService: queue → RunRequest → exec → persist/broadcast NDJSON → final report;
+                    RunQueue: FIFO with global and per-project caps
+  src/http/guard.ts Host / Origin / JSON checks for /api and /ws
   src/orchestrator/ OrchestratorHost (one SDK session per project, no built-in tools, queued
                     turns, streaming), ac2Tools (delegate, gates, phases, read-only files: all
                     limits enforced here), mcp.ts (in-process MCP adapter), projectState
@@ -103,4 +114,5 @@ apps/web          React + Vite + TanStack Query + react-router
   src/lib/ws.ts     one reconnecting WebSocket; useProjectLive applies events to the query cache
   src/components/   app bar, UI primitives and pixel elements (sprites, stage map, hearts) per DESIGN.md
 skills/           default skills (seed data)
+e2e/              Playwright smoke test of ac2 itself (production build, throwaway data dir)
 ```

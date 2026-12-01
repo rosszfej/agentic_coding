@@ -19,6 +19,13 @@ const EnvSchema = z.object({
   AC2_PROXY_PORT: z.coerce.number().int().min(1).max(65_535).default(4311),
   AC2_PROXY_HOST: z.string().min(1).default("127.0.0.1"),
   AC2_PROXY_CONTAINER_HOST: z.string().min(1).default("host.docker.internal"),
+  /**
+   * Extra accepted Host values ("host:port", comma-separated), e.g. when AC2_HOST is 0.0.0.0.
+   * Loopback hosts accept 127.0.0.1 / localhost / [::1] on AC2_PORT automatically.
+   */
+  AC2_ALLOWED_HOSTS: z.string().default(""),
+  /** Vite dev server port whose origin is accepted outside production. */
+  AC2_DEV_UI_PORT: z.coerce.number().int().min(1).max(65_535).default(5173),
   AC2_LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
@@ -35,6 +42,8 @@ export interface Config {
   /** null → let dockerode use DOCKER_HOST. */
   dockerSocket: string | null;
   proxy: { port: number; host: string; containerHost: string; keyPath: string };
+  /** Request guard (SPEC §12.1 API access). */
+  access: { allowedHosts: string[]; allowedOrigins: string[] };
   logLevel: z.infer<typeof EnvSchema>["AC2_LOG_LEVEL"];
 }
 
@@ -52,6 +61,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webDist: resolve(expandHome(parsed.AC2_WEB_DIST)),
     repoRoot: REPO_ROOT,
     dockerSocket: resolveDockerSocket(parsed.AC2_DOCKER_SOCKET, env.DOCKER_HOST),
+    access: accessRules(parsed.AC2_HOST, parsed.AC2_PORT, parsed.AC2_ALLOWED_HOSTS, env.NODE_ENV === "production" ? null : parsed.AC2_DEV_UI_PORT),
     proxy: {
       port: parsed.AC2_PROXY_PORT,
       host: parsed.AC2_PROXY_HOST,
@@ -65,6 +75,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 export function isLoopbackHost(host: string): boolean {
   const h = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
   return h === "localhost" || h === "::1" || /^127(\.\d{1,3}){3}$/.test(h);
+}
+
+const LOOPBACK_NAMES = ["127.0.0.1", "localhost", "[::1]"];
+
+/** Hosts the API answers to and origins it accepts; lower-case "host:port" / "http://host:port". */
+function accessRules(host: string, port: number, extra: string, devUiPort: number | null) {
+  const h = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  const names = isLoopbackHost(host) ? LOOPBACK_NAMES : [h];
+  const allowedHosts = [...names.map((n) => `${n}:${port}`), ...extra.split(",").map((x) => x.trim()).filter(Boolean)].map((x) => x.toLowerCase());
+  const allowedOrigins = allowedHosts.map((x) => `http://${x}`);
+  // In development the UI is served by Vite and proxied; its origin is the UI origin then.
+  if (devUiPort) allowedOrigins.push(...LOOPBACK_NAMES.map((n) => `http://${n}:${devUiPort}`));
+  return { allowedHosts: [...new Set(allowedHosts)], allowedOrigins: [...new Set(allowedOrigins)] };
 }
 
 function resolveDockerSocket(explicit: string | undefined, dockerHost: string | undefined): string | null {

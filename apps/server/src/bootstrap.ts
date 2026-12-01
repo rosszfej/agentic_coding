@@ -20,6 +20,7 @@ import { OrchestratorHost } from "./orchestrator/orchestratorHost.js";
 import { Ac2Proxy, type ProxyEvent } from "./proxy/ac2Proxy.js";
 import { ContainerAuth, RunTokenRegistry } from "./proxy/tokens.js";
 import { ProjectService } from "./projects/projectService.js";
+import { RunQueue } from "./runs/runQueue.js";
 import { RunService } from "./runs/runService.js";
 import { SecretStore } from "./secrets/secretStore.js";
 import { seedDatabase } from "./seed.js";
@@ -61,8 +62,12 @@ export function bootstrap(config: Config, log: FastifyBaseLogger = pino({ level:
   const skillStore = new SkillStore(db, config.skillsDir);
   const agents = new AgentSettingsService(db, () => skillStore.libraryNames());
   const skills = new SkillResolver(db);
+  const queue = new RunQueue(() => {
+    const s = settings.get();
+    return { global: s.maxConcurrentRuns, perProject: s.maxParallelAgents };
+  });
   const runs = new RunService({
-    db, projects, agents, skills, settings, secrets, runtime, events, log, tokens,
+    db, projects, agents, skills, settings, secrets, runtime, events, log, tokens, queue,
     proxyBaseUrl: `http://${config.proxy.containerHost}:${config.proxy.port}`,
   });
   const proxy = new Ac2Proxy({

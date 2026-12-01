@@ -14,12 +14,13 @@ const GATE_LABELS: Record<GateId, string> = {
 
 /** Global defaults for new projects, concurrency and container limits (SPEC §9.1 Settings). */
 export function DefaultsSection({ settings }: { settings: GlobalSettings }) {
-  const [form, setForm] = useState<Editable>(settings);
+  // The form holds only the editable fields; llmMode belongs to the LLM access section.
+  const [form, setForm] = useState<Editable>(() => stripMode(settings));
   // Raw textarea text, so typing a newline is not swallowed; parsed into the list on change.
   const [allowlistText, setAllowlistText] = useState(settings.egressAllowlist.join("\n"));
   const update = useUpdateSettings();
   useEffect(() => {
-    setForm(settings);
+    setForm(stripMode(settings));
     setAllowlistText(settings.egressAllowlist.join("\n"));
   }, [settings]);
 
@@ -94,7 +95,7 @@ export function DefaultsSection({ settings }: { settings: GlobalSettings }) {
           variant="secondary"
           disabled={!dirty}
           onClick={() => {
-            setForm(settings);
+            setForm(stripMode(settings));
             setAllowlistText(settings.egressAllowlist.join("\n"));
           }}
         >

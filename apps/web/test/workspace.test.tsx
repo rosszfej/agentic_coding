@@ -64,6 +64,7 @@ const RUN: Run = {
   skillVersion: 1,
   report: { status: "done", summary: "Spec with 4 requirements.", artifacts: [] },
   commitSha: "abc",
+  queuedAt: "2026-12-01T10:00:02.000Z",
   startedAt: "2026-12-01T10:00:02.000Z",
   finishedAt: "2026-12-01T10:01:30.000Z",
 };

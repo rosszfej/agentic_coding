@@ -101,6 +101,7 @@ describe("projects + runs (server ↔ runner contract, no Docker)", () => {
     expect(after.map((e) => e.seq)).toEqual([3, 4]);
 
     expect(published.filter((e) => e.type.startsWith("run.") || e.type === "files.changed").map((e) => e.type)).toEqual([
+      "run.queued",
       "run.started",
       ...Array(5).fill("run.event"),
       "run.finished",

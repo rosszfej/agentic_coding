@@ -43,6 +43,7 @@ export function useProjectLive(projectId: string): { streaming: string } {
           if (a.success) upsert(projectKeys.approvals(projectId), a.data);
           return;
         }
+        case "run.queued":
         case "run.started":
         case "run.finished": {
           const r = Run.safeParse(e.payload);

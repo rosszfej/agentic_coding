@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { AgentSettings, SkillDetail, SkillImportResult, SkillOverride, SkillSummary, type AgentId, type AgentSettingsUpdate } from "@ac2/shared";
-import { apiRequest, apiUpload } from "../../lib/api";
+import { apiRequest } from "../../lib/api";
 
 export const skillKeys = {
   all: ["skills"] as const,
@@ -36,7 +36,9 @@ export const useResetSkill = (name: string) => useSkillMutation(() => apiRequest
 export function useImportSkills() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (file: File) => apiUpload("/skills/import", SkillImportResult, file, "application/zip"),
+    // Mutating requests must be JSON (SPEC §12.1): the zip travels base64-encoded.
+    mutationFn: async (file: File) =>
+      apiRequest("POST", "/skills/import", SkillImportResult, { zipBase64: await toBase64(file) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: skillKeys.all }),
   });
 }
@@ -70,4 +72,11 @@ export function useUpdateAgent(agent: AgentId) {
     mutationFn: (u: AgentSettingsUpdate) => apiRequest("PUT", `/agents/${agent}`, AgentSettings, u),
     onSuccess: () => qc.invalidateQueries({ queryKey: skillKeys.agents }),
   });
+}
+
+async function toBase64(file: Blob): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
 }

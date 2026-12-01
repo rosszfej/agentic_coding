@@ -4,6 +4,7 @@ import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AppContext } from "./context.js";
 import { registerErrorHandler, sendNotFound } from "./http/errors.js";
+import { registerRequestGuard } from "./http/guard.js";
 import { observabilityRoutes } from "./http/routes/observability.js";
 import { projectRoutes } from "./http/routes/projects.js";
 import { settingsRoutes } from "./http/routes/settings.js";
@@ -23,6 +24,18 @@ export async function buildApp(ctx: AppContext, opts: BuildAppOptions = {}): Pro
   const app = Fastify({ loggerInstance: ctx.log });
 
   registerErrorHandler(app);
+  registerRequestGuard(app, ctx.config.access);
+  // Every mutating request is JSON (guard); body-less actions (stop, reset, …) send an empty
+  // body, which the default parser would reject.
+  app.removeContentTypeParser("application/json");
+  app.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => {
+    if (body === "") return done(null, undefined);
+    try {
+      done(null, JSON.parse(body as string));
+    } catch {
+      done(Object.assign(new Error("Body is not valid JSON"), { statusCode: 400, code: "invalid_json" }), undefined);
+    }
+  });
   await app.register(fastifyWebsocket);
   await app.register(wsRoutes(ctx));
 

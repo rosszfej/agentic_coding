@@ -30,7 +30,7 @@ export function ChatPanel({
     () =>
       [
         ...messages.map((m): Item => ({ kind: "message", at: m.createdAt, message: m })),
-        ...runs.map((r): Item => ({ kind: "run", at: r.startedAt ?? "", run: r })),
+        ...runs.map((r): Item => ({ kind: "run", at: r.queuedAt ?? r.startedAt ?? "", run: r })),
         ...approvals.map((a): Item => ({ kind: "approval", at: a.createdAt, approval: a })),
       ].sort((a, b) => a.at.localeCompare(b.at)),
     [messages, runs, approvals],

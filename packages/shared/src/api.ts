@@ -134,6 +134,8 @@ export const Run = z.object({
   skillVersion: z.number().int().nullable(),
   report: Report.nullable(),
   commitSha: z.string().nullable(),
+  /** When the orchestrator delegated it; the run may wait in the queue until startedAt. */
+  queuedAt: z.string().nullable(),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
 });
@@ -324,6 +326,10 @@ export type SkillOverride = z.infer<typeof SkillOverride>;
 /** Pin an existing version, or save `content` as the project's own copy. */
 export const SkillOverrideSet = z.union([z.object({ versionId: z.string().min(1) }), SkillContent]);
 export type SkillOverrideSet = z.infer<typeof SkillOverrideSet>;
+
+/** POST /skills/import — the zip travels base64-encoded, because mutating requests must be JSON. */
+export const SkillImportRequest = z.object({ zipBase64: z.string().min(1).max(8_000_000) });
+export type SkillImportRequest = z.infer<typeof SkillImportRequest>;
 
 export const SkillImportResult = z.object({
   created: z.array(z.string()),

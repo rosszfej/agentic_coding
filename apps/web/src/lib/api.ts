@@ -24,23 +24,14 @@ export async function apiRequest<S extends z.ZodType>(
   responseSchema: S,
   body?: unknown,
 ): Promise<z.infer<S>> {
+  // The server accepts mutating requests only as JSON (SPEC §12.1), so they always carry it.
+  const mutating = method !== "GET";
   const res = await fetch(`/api${path}`, {
     method,
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: mutating ? { "content-type": "application/json" } : undefined,
+    body: mutating ? JSON.stringify(body ?? {}) : undefined,
   });
 
-  const json: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    const parsed = ApiError.safeParse(json);
-    throw new ApiRequestError(res.status, parsed.success ? parsed.data : null);
-  }
-  return responseSchema.parse(json);
-}
-
-/** POST a binary body (e.g. a zip) and validate the JSON response. */
-export async function apiUpload<S extends z.ZodType>(path: string, responseSchema: S, body: Blob, contentType: string): Promise<z.infer<S>> {
-  const res = await fetch(`/api${path}`, { method: "POST", headers: { "content-type": contentType }, body });
   const json: unknown = await res.json().catch(() => null);
   if (!res.ok) {
     const parsed = ApiError.safeParse(json);

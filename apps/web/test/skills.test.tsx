@@ -53,7 +53,7 @@ beforeEach(() => {
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const key = `${init?.method ?? "GET"} ${String(input)}`;
-    const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
     requests.push({ key, body });
     const h = handlers[key];
     if (!h) return new Response(JSON.stringify({ error: "not_found", message: key }), { status: 404 });
@@ -104,7 +104,10 @@ describe("Skills page", () => {
   });
 
   it("imports a zip and reports the outcome", async () => {
-    handlers["POST /api/skills/import"] = () => ({ body: { created: ["a11y"], updated: ["coder"], unchanged: [], errors: [{ path: "x/SKILL.md", message: "bad" }] } });
+    handlers["POST /api/skills/import"] = (b) => {
+      expect(b).toEqual({ zipBase64: btoa("zip") });
+      return { body: { created: ["a11y"], updated: ["coder"], unchanged: [], errors: [{ path: "x/SKILL.md", message: "bad" }] } };
+    };
     renderAt("/skills");
     const file = new File(["zip"], "skills.zip", { type: "application/zip" });
     await userEvent.upload(await screen.findByLabelText("Skills zip to import"), file);

@@ -95,6 +95,8 @@ export const runs = sqliteTable(
     skillVersionId: text("skill_version_id").references(() => skillVersions.id),
     reportJson: text("report_json", { mode: "json" }).$type<Report>(),
     commitSha: text("commit_sha"),
+    /** When the delegation was made (it may wait in the queue before startedAt). */
+    queuedAt: text("queued_at"),
     startedAt: text("started_at"),
     finishedAt: text("finished_at"),
   },

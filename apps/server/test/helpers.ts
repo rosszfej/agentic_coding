@@ -27,6 +27,7 @@ import type { ConnectionTester } from "../src/llm/connectionTester.js";
 import { OrchestratorHost } from "../src/orchestrator/orchestratorHost.js";
 import { ProjectService } from "../src/projects/projectService.js";
 import { RunTokenRegistry } from "../src/proxy/tokens.js";
+import { RunQueue } from "../src/runs/runQueue.js";
 import { RunService } from "../src/runs/runService.js";
 import { SecretStore } from "../src/secrets/secretStore.js";
 import { seedDatabase } from "../src/seed.js";
@@ -219,6 +220,8 @@ export class FakeOrchestratorBrain {
 
 export interface TestHarness {
   app: FastifyInstance;
+  /** The app's original inject, without the browser-like defaults (for guard tests). */
+  rawInject: FastifyInstance["inject"];
   ctx: AppContext;
   tokens: RunTokenRegistry;
   tester: FakeConnectionTester;
@@ -246,8 +249,12 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
   const skillStore = new SkillStore(db, config.skillsDir);
   const agents = new AgentSettingsService(db, () => skillStore.libraryNames());
   const skills = new SkillResolver(db);
+  const queue = new RunQueue(() => {
+    const s = settings.get();
+    return { global: s.maxConcurrentRuns, perProject: s.maxParallelAgents };
+  });
   const runs = new RunService({
-    db, projects, agents, skills, settings, secrets, runtime, events, log, tokens,
+    db, projects, agents, skills, settings, secrets, runtime, events, log, tokens, queue,
     proxyBaseUrl: "http://host.docker.internal:4311",
     killGraceMs: 50,
   });
@@ -287,8 +294,21 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
     events,
   };
   const app = await buildApp(ctx, { serveWeb: opts.webDist !== undefined });
+  // Tests talk to the API like the real UI does: allowed Host, JSON for mutating requests.
+  const rawInject = app.inject.bind(app) as FastifyInstance["inject"];
+  app.inject = ((opts: unknown) => {
+    if (typeof opts !== "object" || opts === null) return rawInject(opts as never);
+    const o = { ...(opts as object) } as { method?: string; headers?: Record<string, string>; payload?: unknown };
+    const headers: Record<string, string> = { host: "127.0.0.1:4310", ...(o.headers ?? {}) };
+    if (o.method && o.method !== "GET" && o.payload === undefined) o.payload = {};
+    if (o.method && o.method !== "GET" && !Object.keys(headers).some((k) => k.toLowerCase() === "content-type") && !Buffer.isBuffer(o.payload)) {
+      headers["content-type"] = "application/json";
+    }
+    return rawInject({ ...o, headers } as never);
+  }) as FastifyInstance["inject"];
   return {
     app,
+    rawInject,
     ctx,
     tokens,
     tester,
