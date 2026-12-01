@@ -119,8 +119,21 @@
     content: "█";
     animation: blink 1s steps(1) infinite;
   }
+  /* Running sprite (DESIGN §9): one 8 s loop of bobbing, standing to look around, a hop and blinks. */
   .sprite-idle {
-    animation: sprite-idle 500ms steps(1) infinite;
+    animation: sprite-idle 8s steps(1) infinite;
+    animation-delay: var(--sprite-phase, 0s);
+  }
+  .sprite-idle .sprite-eyes {
+    animation: sprite-eyes 8s steps(1) infinite;
+    animation-delay: var(--sprite-phase, 0s);
+  }
+  .sprite-closed {
+    opacity: 0;
+  }
+  .sprite-idle .sprite-closed {
+    animation: sprite-closed 8s steps(1) infinite;
+    animation-delay: var(--sprite-phase, 0s);
   }
   .flash {
     animation: flash 240ms steps(1) 2;
@@ -137,9 +150,63 @@
     outline-color: transparent;
   }
 }
+/* Bob, bob, stand still (the eyes look around meanwhile), bob, one higher hop, bob. */
 @keyframes sprite-idle {
-  50% {
+  0%,
+  12.5%,
+  25%,
+  68.75%,
+  81.25%,
+  93.75% {
+    transform: none;
+  }
+  6.25%,
+  18.75%,
+  62.5%,
+  87.5% {
     transform: translateY(calc(-1 * var(--px)));
+  }
+  75% {
+    transform: translateY(calc(-2 * var(--px)));
+  }
+}
+/* Eyes: 1px is one sprite cell here. Blinks at 8%, 44% and 90%; look left, then right, while standing. */
+@keyframes sprite-eyes {
+  0%,
+  10%,
+  40%,
+  46%,
+  60%,
+  92% {
+    transform: none;
+    opacity: 1;
+  }
+  8%,
+  44%,
+  90% {
+    transform: none;
+    opacity: 0;
+  }
+  30% {
+    transform: translateX(-1px);
+    opacity: 1;
+  }
+  50% {
+    transform: translateX(1px);
+    opacity: 1;
+  }
+}
+@keyframes sprite-closed {
+  0%,
+  10%,
+  46%,
+  92% {
+    opacity: 0;
+  }
+  8%,
+  44%,
+  90% {
+    opacity: 1;
   }
 }
 @keyframes flash {
