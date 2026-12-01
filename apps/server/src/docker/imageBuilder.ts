@@ -11,6 +11,7 @@ const exec = promisify(execFile);
 const LOG_TAIL = 60;
 const DOCKERFILE = "docker/workspace.Dockerfile";
 const RUNNER_BUNDLE = "packages/runner/dist/index.js";
+const ENTRYPOINT = "docker/workspace-entrypoint.sh";
 
 /**
  * Builds `ac2-workspace` (SPEC §4.4). One build at a time; progress is kept in memory and
@@ -53,7 +54,7 @@ export class WorkspaceImageBuilder {
     this.append(`building ${WORKSPACE_IMAGE} (agent sdk ${sdkVersion}, uid ${this.ids.uid}, gid ${this.ids.gid})…`);
 
     const stream = await this.docker.buildImage(
-      { context: this.repoRoot, src: [DOCKERFILE, RUNNER_BUNDLE] },
+      { context: this.repoRoot, src: [DOCKERFILE, RUNNER_BUNDLE, ENTRYPOINT] },
       {
         t: WORKSPACE_IMAGE,
         dockerfile: DOCKERFILE,

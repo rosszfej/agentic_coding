@@ -17,19 +17,27 @@ export interface ExecHandle {
   done: Promise<number | null>;
 }
 
+export interface ExecResult {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+}
+
 export interface ContainerInfo {
   containerId: string;
   previewPort: number | null;
 }
 
 /**
- * Everything the server does with workspace containers. RunService depends on this
- * interface only, so its tests run without Docker.
+ * Everything the server does with workspace containers. Services depend on this interface
+ * only, so their tests run without Docker. Every command runs as the unprivileged `ac2` user.
  */
 export interface WorkspaceRuntime {
   ensureRunning(target: WorkspaceTarget): Promise<ContainerInfo>;
-  /** Runs ac2-runner for one run; `env` must contain only what the run needs (the credential). */
+  /** Runs ac2-runner for one run; `env` must hold only what the run needs (never a real credential). */
   execRunner(target: WorkspaceTarget, runId: string, stdin: string, env: Record<string, string>): Promise<ExecHandle>;
+  /** Short command inside the container (e.g. git), output collected. */
+  exec(target: WorkspaceTarget, argv: string[]): Promise<ExecResult>;
   /** Sends a signal to the runner process of `runId` (and its children). */
   signalRun(target: WorkspaceTarget, runId: string, signal: "TERM" | "KILL"): Promise<void>;
   remove(projectId: string): Promise<void>;
@@ -37,8 +45,24 @@ export interface WorkspaceRuntime {
   stopIdle(idleMinutes: number): Promise<string[]>;
 }
 
+export interface ProxyEndpoint {
+  /** Name the container uses for the host, e.g. host.docker.internal. */
+  containerHost: string;
+  port: number;
+  /** Per-project secret for Proxy-Authorization (see ContainerAuth). */
+  secretFor(projectId: string): string;
+}
+
 const PREVIEW_PORTS = ["5173/tcp", "3000/tcp"] as const;
 const RUNNER_ENTRY = "/opt/ac2-runner/index.js";
+const EXEC_USER = "ac2";
+const READY_FILE = "/run/ac2/firewall-ready";
+const READY_TIMEOUT_MS = 20_000;
+/**
+ * The entrypoint needs these to install the firewall and drop to `ac2`; it then removes them
+ * from its own bounding set. Exec'd processes run as a non-root user and hold none.
+ */
+const ENTRYPOINT_CAPS = ["NET_ADMIN", "NET_RAW", "SETUID", "SETGID", "SETPCAP"];
 
 /** Docker (OrbStack) implementation, one long-lived container per project (SPEC §4.4). */
 export class DockerWorkspaceRuntime implements WorkspaceRuntime {
@@ -48,9 +72,13 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
   constructor(
     private readonly docker: Docker,
     private readonly limits: () => ContainerLimits,
+    private readonly proxy: ProxyEndpoint,
     private readonly log: FastifyBaseLogger,
-    private readonly ids = { uid: process.getuid?.() ?? 1000, gid: process.getgid?.() ?? 1000 },
   ) {}
+
+  private get proxyLabel(): string {
+    return `${this.proxy.containerHost}:${this.proxy.port}`;
+  }
 
   async ensureRunning(target: WorkspaceTarget): Promise<ContainerInfo> {
     this.lastActivity.set(target.projectId, Date.now());
@@ -59,12 +87,13 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
       if (err.statusCode === 404) return null;
       throw err;
     });
-    // After an image rebuild, an existing container still runs the old image (and old runner).
-    // Recreate it when idle; the project folder is a bind mount, so nothing is lost.
+
+    // Recreate an idle container whose image or proxy endpoint is outdated (e.g. after an image
+    // rebuild it would still run the old runner). The project folder is a bind mount: nothing is lost.
     if (info && (this.activeExecs.get(target.projectId) ?? 0) === 0) {
       const current = await this.docker.getImage(WORKSPACE_IMAGE).inspect();
-      if (info.Image !== current.Id) {
-        this.log.info({ projectId: target.projectId }, "workspace image changed, recreating container");
+      if (info.Image !== current.Id || info.Config.Labels?.["ac2.proxy"] !== this.proxyLabel) {
+        this.log.info({ projectId: target.projectId }, "workspace container outdated, recreating");
         await container.remove({ force: true });
         info = null;
       }
@@ -75,6 +104,7 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
     }
     if (!info.State.Running) {
       await container.start();
+      await this.waitForFirewall(target);
       info = await container.inspect();
       this.log.info({ projectId: target.projectId }, "workspace container started");
     }
@@ -84,12 +114,25 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
 
   private async create(target: WorkspaceTarget): Promise<void> {
     const l = this.limits();
+    const { containerHost, port } = this.proxy;
+    const proxyUrl = `http://${encodeURIComponent(target.projectId)}:${encodeURIComponent(this.proxy.secretFor(target.projectId))}@${containerHost}:${port}`;
+    const noProxy = `localhost,127.0.0.1,${containerHost}`;
     await this.docker.createContainer({
       name: containerName(target.projectId),
       Image: WORKSPACE_IMAGE,
-      User: `${this.ids.uid}:${this.ids.gid}`,
       WorkingDir: "/workspace",
-      Labels: { "ac2.project": target.projectId },
+      Labels: { "ac2.project": target.projectId, "ac2.proxy": this.proxyLabel },
+      Env: [
+        `AC2_PROXY_HOST=${containerHost}`,
+        `AC2_PROXY_PORT=${port}`,
+        // All egress goes through the ac2 proxy; the firewall drops anything else (SPEC §4.4).
+        `HTTP_PROXY=${proxyUrl}`,
+        `HTTPS_PROXY=${proxyUrl}`,
+        `http_proxy=${proxyUrl}`,
+        `https_proxy=${proxyUrl}`,
+        `NO_PROXY=${noProxy}`,
+        `no_proxy=${noProxy}`,
+      ],
       ExposedPorts: Object.fromEntries(PREVIEW_PORTS.map((p) => [p, {}])),
       HostConfig: {
         // The ONLY mount: the project folder. No docker socket, no host home (SPEC §4.4).
@@ -99,11 +142,47 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
         PidsLimit: l.pids,
         Init: true,
         CapDrop: ["ALL"],
+        CapAdd: ENTRYPOINT_CAPS,
         SecurityOpt: ["no-new-privileges"],
+        ...(containerHost === "host.docker.internal" ? { ExtraHosts: ["host.docker.internal:host-gateway"] } : {}),
         PortBindings: Object.fromEntries(PREVIEW_PORTS.map((p) => [p, [{ HostIp: "127.0.0.1", HostPort: "" }]])),
       },
     });
     this.log.info({ projectId: target.projectId }, "workspace container created");
+  }
+
+  /** Fail closed: no command runs before the entrypoint has installed the firewall. */
+  private async waitForFirewall(target: WorkspaceTarget): Promise<void> {
+    const container = this.docker.getContainer(containerName(target.projectId));
+    const deadline = Date.now() + READY_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      const info = await container.inspect();
+      if (!info.State.Running) {
+        const logs = (await container.logs({ stdout: true, stderr: true, tail: 20 })).toString("utf8").trim();
+        throw new Error(`workspace container stopped during start (firewall setup failed?): ${logs.slice(-500)}`);
+      }
+      if ((await this.exec(target, ["test", "-f", READY_FILE])).exitCode === 0) return;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error("workspace container did not finish firewall setup in time");
+  }
+
+  async exec(target: WorkspaceTarget, argv: string[]): Promise<ExecResult> {
+    const container = this.docker.getContainer(containerName(target.projectId));
+    const exec = await container.exec({ Cmd: argv, User: EXEC_USER, WorkingDir: "/workspace", AttachStdout: true, AttachStderr: true });
+    const stream = await exec.start({});
+    const out = new PassThrough();
+    const err = new PassThrough();
+    const chunks = { out: [] as Buffer[], err: [] as Buffer[] };
+    out.on("data", (c: Buffer) => chunks.out.push(c));
+    err.on("data", (c: Buffer) => chunks.err.push(c));
+    this.docker.modem.demuxStream(stream, out, err);
+    await new Promise<void>((resolve) => {
+      stream.once("end", () => resolve());
+      stream.once("error", () => resolve());
+    });
+    const { ExitCode } = await exec.inspect();
+    return { exitCode: ExitCode ?? null, stdout: Buffer.concat(chunks.out).toString("utf8"), stderr: Buffer.concat(chunks.err).toString("utf8") };
   }
 
   async execRunner(target: WorkspaceTarget, runId: string, stdin: string, env: Record<string, string>): Promise<ExecHandle> {
@@ -111,6 +190,7 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
     const exec = await container.exec({
       Cmd: ["node", RUNNER_ENTRY, "--run-id", runId],
       Env: Object.entries(env).map(([k, v]) => `${k}=${v}`),
+      User: EXEC_USER,
       AttachStdin: true,
       AttachStdout: true,
       AttachStderr: true,
@@ -137,23 +217,16 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
       stream.once("error", finish);
     });
 
-    // Credentials travel only in Env above; stdin carries the RunRequest, then is half-closed.
+    // stdin carries the RunRequest, then is half-closed.
     stream.write(stdin);
     stream.end();
     return { stdout, stderr, done };
   }
 
   async signalRun(target: WorkspaceTarget, runId: string, signal: "TERM" | "KILL"): Promise<void> {
-    const container = this.docker.getContainer(containerName(target.projectId));
     // `--run-id <id>` is in the runner's argv precisely so it can be targeted here. The pattern
     // omits the leading dashes so pkill does not parse it as an option.
-    const exec = await container.exec({ Cmd: ["pkill", `-${signal}`, "-f", `run-id ${runId}`], AttachStdout: true, AttachStderr: true });
-    const stream = await exec.start({});
-    await new Promise<void>((resolve) => {
-      stream.on("end", () => resolve());
-      stream.on("error", () => resolve());
-      stream.resume();
-    });
+    await this.exec(target, ["pkill", `-${signal}`, "-f", `run-id ${runId}`]);
   }
 
   async remove(projectId: string): Promise<void> {

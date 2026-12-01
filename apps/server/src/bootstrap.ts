@@ -15,6 +15,8 @@ import { EventBus } from "./events/eventBus.js";
 import { ProjectFiles } from "./files/projectFiles.js";
 import { SdkConnectionTester } from "./llm/connectionTester.js";
 import { OrchestratorHost } from "./orchestrator/orchestratorHost.js";
+import { Ac2Proxy, type ProxyEvent } from "./proxy/ac2Proxy.js";
+import { ContainerAuth, RunTokenRegistry } from "./proxy/tokens.js";
 import { ProjectService } from "./projects/projectService.js";
 import { RunService } from "./runs/runService.js";
 import { SecretStore } from "./secrets/secretStore.js";
@@ -25,7 +27,9 @@ import { SkillResolver } from "./skills/skillResolver.js";
 export interface Bootstrapped {
   ctx: AppContext;
   builder: WorkspaceImageBuilder;
-  close(): void;
+  /** Starts the ac2 proxy (SPEC §4.6). Without it containers have no network at all. */
+  startProxy(): Promise<void>;
+  close(): Promise<void>;
 }
 
 /**
@@ -41,13 +45,26 @@ export function bootstrap(config: Config, log: FastifyBaseLogger = pino({ level:
   const settings = new SettingsService(db);
   const docker = createDockerClient(config);
   const builder = new WorkspaceImageBuilder(docker, config.repoRoot, log);
-  const runtime = new DockerWorkspaceRuntime(docker, () => settings.get().container, log);
+  const tokens = new RunTokenRegistry();
+  const containerAuth = new ContainerAuth(config.proxy.keyPath);
+  const runtime = new DockerWorkspaceRuntime(
+    docker,
+    () => settings.get().container,
+    { containerHost: config.proxy.containerHost, port: config.proxy.port, secretFor: (id) => containerAuth.secretFor(id) },
+    log,
+  );
   const events = new EventBus();
-  const projects = new ProjectService(db, settings, config.projectsDir);
+  const projects = new ProjectService(db, settings, config.projectsDir, runtime);
   const agents = new AgentSettingsService(db);
   const skills = new SkillResolver(db);
-  const runs = new RunService({ db, projects, agents, skills, settings, secrets, runtime, events, log });
-
+  const runs = new RunService({
+    db, projects, agents, skills, settings, secrets, runtime, events, log, tokens,
+    proxyBaseUrl: `http://${config.proxy.containerHost}:${config.proxy.port}`,
+  });
+  const proxy = new Ac2Proxy({
+    tokens, containers: containerAuth, secrets, settings, log,
+    onEvent: (e) => recordProxyEvent(e, runs, log),
+  });
   const messages = new MessageService(db, events);
   const gates = new GateManager(db, projects, events);
   const files = new ProjectFiles();
@@ -78,5 +95,25 @@ export function bootstrap(config: Config, log: FastifyBaseLogger = pino({ level:
     orchestrator,
     events,
   };
-  return { ctx, builder, close };
+  return {
+    ctx,
+    builder,
+    startProxy: async () => {
+      await proxy.listen(config.proxy.port, config.proxy.host);
+      log.info({ port: config.proxy.port, host: config.proxy.host }, "ac2 proxy listening");
+    },
+    close: async () => {
+      await proxy.close();
+      close();
+    },
+  };
+}
+
+/** Proxy traffic → the run's event stream (denied requests show up in Activity) + the log. */
+function recordProxyEvent(e: ProxyEvent, runs: RunService, log: FastifyBaseLogger): void {
+  const payload = { route: e.route, target: e.target, allowed: e.allowed, ...(e.reason ? { reason: e.reason } : {}) };
+  const runIds = e.runId ? [e.runId] : e.projectId ? runs.activeRunIds(e.projectId) : [];
+  for (const id of runIds) runs.appendEvent(id, "proxy.request", payload);
+  if (e.allowed) log.debug({ ...payload, projectId: e.projectId, runId: e.runId }, "proxy request");
+  else log.warn({ ...payload, projectId: e.projectId, runId: e.runId }, "proxy request denied");
 }

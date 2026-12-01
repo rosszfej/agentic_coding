@@ -15,6 +15,10 @@ const EnvSchema = z.object({
   AC2_WEB_DIST: z.string().min(1).default(resolve(REPO_ROOT, "apps/web/dist")),
   /** Docker socket. Unset: DOCKER_HOST if set, else OrbStack's socket if present, else /var/run/docker.sock. */
   AC2_DOCKER_SOCKET: z.string().min(1).optional(),
+  /** ac2 proxy (SPEC §4.6): listen address on the host, and how containers reach it. */
+  AC2_PROXY_PORT: z.coerce.number().int().min(1).max(65_535).default(4311),
+  AC2_PROXY_HOST: z.string().min(1).default("127.0.0.1"),
+  AC2_PROXY_CONTAINER_HOST: z.string().min(1).default("host.docker.internal"),
   AC2_LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
@@ -30,6 +34,7 @@ export interface Config {
   repoRoot: string;
   /** null → let dockerode use DOCKER_HOST. */
   dockerSocket: string | null;
+  proxy: { port: number; host: string; containerHost: string; keyPath: string };
   logLevel: z.infer<typeof EnvSchema>["AC2_LOG_LEVEL"];
 }
 
@@ -47,6 +52,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webDist: resolve(expandHome(parsed.AC2_WEB_DIST)),
     repoRoot: REPO_ROOT,
     dockerSocket: resolveDockerSocket(parsed.AC2_DOCKER_SOCKET, env.DOCKER_HOST),
+    proxy: {
+      port: parsed.AC2_PROXY_PORT,
+      host: parsed.AC2_PROXY_HOST,
+      containerHost: parsed.AC2_PROXY_CONTAINER_HOST,
+      keyPath: resolve(dataDir, "proxy.key"),
+    },
     logLevel: parsed.AC2_LOG_LEVEL,
   };
 }

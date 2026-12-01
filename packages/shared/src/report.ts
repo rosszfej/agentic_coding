@@ -26,6 +26,8 @@ export const Report = z.object({
   artifacts: z.array(z.string()),
   questions: z.array(z.string()).optional(),
   next: z.string().optional(),
+  /** Set by the runner, never by the agent: paths reverted by the post-run policy check. */
+  policyViolations: z.array(z.string()).optional(),
   requirements: z.object({ total: z.number().int(), ids: z.array(z.string()) }).optional(),
   tests: z
     .object({ cases: z.number().int(), files: z.array(z.string()), red: z.boolean() })

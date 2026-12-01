@@ -8,7 +8,9 @@ const IDLE_SWEEP_MS = 60_000;
 async function main(): Promise<void> {
   const config = loadConfig();
   const log = pino({ level: config.logLevel });
-  const { ctx, close } = bootstrap(config, log);
+  const boot = bootstrap(config, log);
+  const { ctx } = boot;
+  await boot.startProxy();
 
   const app = await buildApp(ctx, { serveWeb: process.env.NODE_ENV === "production" });
 
@@ -26,7 +28,7 @@ async function main(): Promise<void> {
     log.info({ signal }, "shutting down");
     clearInterval(sweep);
     await app.close();
-    close();
+    await boot.close();
     process.exit(0);
   };
   process.once("SIGINT", () => void shutdown("SIGINT"));

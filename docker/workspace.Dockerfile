@@ -17,9 +17,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
     DISABLE_AUTOUPDATER=1 \
     CI=1
 
-# System tools (procps provides pkill, used by the server to stop a run).
+# System tools: procps (pkill, used to stop a run), iptables (egress firewall, set up by the
+# entrypoint), util-linux (setpriv, drops root after the firewall is up).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git procps ca-certificates \
+ && apt-get install -y --no-install-recommends git procps ca-certificates iptables util-linux \
  && rm -rf /var/lib/apt/lists/* \
  && git config --system --add safe.directory '*' \
  && git config --system init.defaultBranch main
@@ -44,7 +45,11 @@ RUN test -n "${SDK_VERSION}" \
  && npm install --omit=dev --no-audit --no-fund "@anthropic-ai/claude-agent-sdk@${SDK_VERSION}" \
  && rm -rf /root/.npm
 COPY packages/runner/dist/index.js ./index.js
+COPY docker/workspace-entrypoint.sh /usr/local/bin/ac2-entrypoint
+RUN chmod 0755 /usr/local/bin/ac2-entrypoint
 
-USER ac2
+# The entrypoint starts as root (firewall) and then becomes `ac2`; every `docker exec` from
+# the server passes --user ac2 explicitly. Without AC2_PROXY_PORT the container refuses to start.
+USER root
 WORKDIR /workspace
-CMD ["sleep", "infinity"]
+ENTRYPOINT ["/usr/local/bin/ac2-entrypoint"]

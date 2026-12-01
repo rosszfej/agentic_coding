@@ -20,6 +20,10 @@ export const GlobalSettings = z.object({
   maxFixRounds: z.number().int().min(0).max(100),
   maxConcurrentRuns: z.number().int().min(1).max(32),
   maxParallelAgents: z.number().int().min(1).max(16),
+  /** Runaway cap: delegations per user chat message (SPEC §4.5). */
+  maxRunsPerUserMessage: z.number().int().min(1).max(500),
+  /** Domains containers may reach through the ac2 proxy (SPEC §4.6). "*.example.com" matches subdomains. */
+  egressAllowlist: z.array(z.string().trim().toLowerCase().regex(/^(\*\.)?[a-z0-9.-]+$/, "domain or *.domain")),
   container: ContainerLimits,
 });
 export type GlobalSettings = z.infer<typeof GlobalSettings>;
@@ -30,6 +34,8 @@ export const DEFAULT_SETTINGS: GlobalSettings = {
   maxFixRounds: 5,
   maxConcurrentRuns: 4,
   maxParallelAgents: 3,
+  maxRunsPerUserMessage: 25,
+  egressAllowlist: ["registry.npmjs.org"],
   container: { cpus: 2, memoryMb: 4096, pids: 512, idleStopMinutes: 30 },
 };
 

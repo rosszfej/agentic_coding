@@ -34,6 +34,17 @@ pnpm cli list                                          # projects and their late
 ```
 Each run streams the agent's messages, tool calls and policy denials, then prints the Report.
 The project folder (`~/ac2-data/projects/<slug>`) is a git repo with one commit per run.
+The CLI starts its own ac2 proxy, so stop the server while using `cli run` / `cli new-project`.
+
+### Guard rails (SPEC §12.1)
+- **Credentials stay on the host.** A run gets a random per-run token and `ANTHROPIC_BASE_URL`
+  pointing at the ac2 proxy, which swaps the token for the real credential; the token dies with the run.
+- **Network:** the container entrypoint (root) installs iptables rules allowing only loopback and the
+  proxy port, then drops to `ac2` with no capabilities. The proxy tunnels HTTPS only to the egress
+  allowlist (Settings), authenticated per container. If the proxy is down, there is no network.
+- **Writes:** PreToolUse hook + post-run check (also catches Bash writes and `.gitignore` tricks);
+  `.claude/`, `CLAUDE.md`, `.mcp.json`, `.git/` are never writable; `.claude/` is rebuilt before every run.
+- **No git on the host:** repo init and commits run via `docker exec` as `ac2`, hooks disabled.
 
 | Env var | Default | |
 |---|---|---|
@@ -42,6 +53,9 @@ The project folder (`~/ac2-data/projects/<slug>`) is a git repo with one commit 
 | `AC2_DATA_DIR` | `~/ac2-data` | `ac2.sqlite`, `secrets.json` (0600), `projects/` |
 | `AC2_SKILLS_DIR` | `./skills` | Seeded into the DB on first start only |
 | `AC2_DOCKER_SOCKET` | auto | OrbStack socket if present, else `/var/run/docker.sock` |
+| `AC2_PROXY_PORT` | `4311` | ac2 proxy: the only thing a workspace container can reach |
+| `AC2_PROXY_HOST` | `127.0.0.1` | Proxy listen address. OrbStack/Docker Desktop forward `host.docker.internal` to the host's loopback; on Linux set it to the docker bridge IP (e.g. `172.17.0.1`) |
+| `AC2_PROXY_CONTAINER_HOST` | `host.docker.internal` | How containers address the proxy |
 | `AC2_LOG_LEVEL` | `info` | |
 
 ## Layout

@@ -36,8 +36,17 @@ async function main(): Promise<number> {
   });
 
   const config = loadConfig();
-  const { ctx, builder, close } = bootstrap(config, pino({ level: "warn" }));
+  const boot = bootstrap(config, pino({ level: "warn" }));
+  const { ctx, builder } = boot;
   try {
+    if (command === "run" || command === "new-project") {
+      // Containers reach the LLM only through this process's proxy and its run tokens.
+      await boot.startProxy().catch((err: NodeJS.ErrnoException) => {
+        throw err.code === "EADDRINUSE"
+          ? new Error(`proxy port ${config.proxy.port} is in use: stop the ac2 server (or use the web UI) to run agents from the CLI`)
+          : err;
+      });
+    }
     switch (command) {
       case "build-image": {
         const tail = setInterval(() => {
@@ -92,7 +101,7 @@ async function main(): Promise<number> {
         return 64;
     }
   } finally {
-    close();
+    await boot.close();
   }
 }
 

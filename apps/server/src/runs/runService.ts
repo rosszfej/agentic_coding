@@ -21,7 +21,8 @@ import { runEvents, runs } from "../db/schema.js";
 import type { WorkspaceRuntime, WorkspaceTarget } from "../docker/workspaceRuntime.js";
 import type { EventBus } from "../events/eventBus.js";
 import { HttpError } from "../http/errors.js";
-import { credentialFor } from "../llm/credentials.js";
+import { CREDENTIAL_ENV, credentialFor } from "../llm/credentials.js";
+import type { RunTokenRegistry } from "../proxy/tokens.js";
 import type { ProjectService } from "../projects/projectService.js";
 import type { SecretStore } from "../secrets/secretStore.js";
 import type { SettingsService } from "../settings/settingsService.js";
@@ -38,7 +39,19 @@ interface ActiveRun {
   projectId: string;
   target: WorkspaceTarget;
   stopReason: StopReason | null;
+  /** Next run_events sequence number (runner lines and proxy events share it). */
+  seq: number;
 }
+
+/** No agent gets WebFetch (SPEC §6.4): it needs open egress and is the main injection vector. */
+const FORBIDDEN_TOOLS = new Set(["WebFetch"]);
+
+/** Keeps the CLI in the container from calling anything but the LLM route. */
+const QUIET_CLI_ENV = {
+  DISABLE_TELEMETRY: "1",
+  DISABLE_ERROR_REPORTING: "1",
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+};
 
 export interface RunServiceDeps {
   db: Db;
@@ -50,6 +63,10 @@ export interface RunServiceDeps {
   runtime: WorkspaceRuntime;
   events: EventBus;
   log: FastifyBaseLogger;
+  /** Per-run LLM tokens validated by the ac2 proxy. */
+  tokens: RunTokenRegistry;
+  /** ANTHROPIC_BASE_URL as seen from inside a container, e.g. http://host.docker.internal:4311. */
+  proxyBaseUrl: string;
   /** Grace period between TERM and KILL when stopping a run. */
   killGraceMs?: number;
 }
@@ -93,15 +110,18 @@ export class RunService {
     events.publish("run.started", projectId, this.get(runId));
 
     const target: WorkspaceTarget = { projectId, dir: this.d.projects.dirOf(project) };
-    const active: ActiveRun = { projectId, target, stopReason: null };
+    const active: ActiveRun = { projectId, target, stopReason: null, seq: 0 };
     this.active.set(runId, active);
 
     let result: RunResult | null = null;
     let failure: string | null = null;
     let timer: NodeJS.Timeout | undefined;
     try {
-      const credential = credentialFor(this.d.settings.get().llmMode, this.d.secrets);
-      this.materializeLibrarySkills(projectId, target.dir, agent.librarySkills);
+      // Fail fast if the mode has no credential; the credential itself stays on the host:
+      // the container gets a per-run token that only the ac2 proxy accepts (SPEC §4.6).
+      const mode = this.d.settings.get().llmMode;
+      credentialFor(mode, this.d.secrets);
+      this.prepareClaudeDir(projectId, target.dir, agent.librarySkills);
 
       const container = await this.d.runtime.ensureRunning(target);
       this.d.projects.setContainer(projectId, container.containerId, container.previewPort);
@@ -116,11 +136,14 @@ export class RunService {
         librarySkills: agent.librarySkills,
         model: agent.model,
         maxTurns: agent.maxTurns,
-        allowedTools: agent.allowedTools,
+        allowedTools: agent.allowedTools.filter((t) => !FORBIDDEN_TOOLS.has(t)),
         writePolicy: agent.writePolicy,
       };
+      const token = this.d.tokens.issue({ runId, projectId, mode });
       const handle = await this.d.runtime.execRunner(target, runId, JSON.stringify(request), {
-        [credential.name]: credential.value,
+        ...QUIET_CLI_ENV,
+        ANTHROPIC_BASE_URL: this.d.proxyBaseUrl,
+        [CREDENTIAL_ENV[mode]]: token,
       });
       if (agent.timeoutS) timer = setTimeout(() => void this.stop(runId, "timeout"), agent.timeoutS * 1000);
 
@@ -128,14 +151,13 @@ export class RunService {
       handle.stderr.on("data", (chunk: Buffer) => {
         stderr = (stderr + chunk.toString()).slice(-STDERR_TAIL);
       });
-      let seq = 0;
       for await (const line of createInterface({ input: handle.stdout, crlfDelay: Infinity })) {
         const parsed = parseLine(line);
         if (!parsed) {
           this.d.log.warn({ runId, line: line.slice(0, 200) }, "non-NDJSON runner output");
           continue;
         }
-        this.recordEvent(projectId, runId, seq++, parsed);
+        this.recordEvent(projectId, runId, active, parsed.type, parsed.payload, parsed.ts);
         if (parsed.type === "result") {
           const r = RunResult.safeParse(parsed.payload);
           if (r.success) result = r.data;
@@ -148,6 +170,7 @@ export class RunService {
       this.d.log.error({ runId, err }, "run failed");
     } finally {
       clearTimeout(timer);
+      this.d.tokens.revoke(runId);
       this.active.delete(runId);
     }
 
@@ -232,10 +255,15 @@ export class RunService {
     return res.changes;
   }
 
-  /** SPEC §4.3 step 2: library skills → /workspace/.claude/skills/<name>/SKILL.md (git-ignored). */
-  private materializeLibrarySkills(projectId: string, dir: string, names: string[]): void {
+  /**
+   * SPEC §4.3 step 2: delete and recreate /workspace/.claude/, then materialise the library
+   * skills. Nothing an earlier run left there (settings, hooks, skills) survives; rmSync
+   * removes a symlink itself, never its target.
+   */
+  private prepareClaudeDir(projectId: string, dir: string, names: string[]): void {
+    rmSync(join(dir, ".claude"), { recursive: true, force: true });
     const root = join(dir, LIBRARY_SKILLS_DIR);
-    rmSync(root, { recursive: true, force: true });
+    mkdirSync(root, { recursive: true });
     for (const name of names) {
       const skill = this.d.skills.librarySkill(projectId, name);
       mkdirSync(join(root, name), { recursive: true });
@@ -243,9 +271,23 @@ export class RunService {
     }
   }
 
-  private recordEvent(projectId: string, runId: string, seq: number, line: RunnerLine): void {
-    this.d.db.insert(runEvents).values({ runId, seq, type: line.type, payloadJson: line.payload, ts: line.ts }).run();
-    this.d.events.publish("run.event", projectId, { runId, seq, type: line.type, payload: line.payload, ts: line.ts });
+  /** Adds a server-side event (e.g. from the proxy) to an active run's stream. */
+  appendEvent(runId: string, type: string, payload: unknown): boolean {
+    const active = this.active.get(runId);
+    if (!active) return false;
+    this.recordEvent(active.projectId, runId, active, type, payload, new Date().toISOString());
+    return true;
+  }
+
+  /** Active run ids of a project (for proxy events that only know the project). */
+  activeRunIds(projectId: string): string[] {
+    return [...this.active].filter(([, a]) => a.projectId === projectId).map(([id]) => id);
+  }
+
+  private recordEvent(projectId: string, runId: string, active: ActiveRun, type: string, payload: unknown, ts: string): void {
+    const seq = active.seq++;
+    this.d.db.insert(runEvents).values({ runId, seq, type, payloadJson: payload, ts }).run();
+    this.d.events.publish("run.event", projectId, { runId, seq, type, payload, ts });
   }
 }
 

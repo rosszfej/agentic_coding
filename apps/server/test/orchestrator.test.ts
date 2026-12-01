@@ -160,6 +160,24 @@ describe("orchestrator", () => {
     expect(results[2]).toMatchObject({ runStatus: "done" });
   });
 
+  it("caps delegations per user message (runaway cap)", async () => {
+    h.ctx.settings.update({ maxRunsPerUserMessage: 2 });
+    const out: unknown[] = [];
+    h.runtime.scripts.push(async () => reportText(), async () => reportText());
+    h.brain.scripts.push(async ({ callTool }) => {
+      for (let i = 0; i < 3; i++) out.push(await callTool("delegate", { agent: "coder", kind: "build", task: `t${i}` }));
+      return "done";
+    });
+    const p = await createProject();
+    await h.ctx.orchestrator.idle(p.id);
+    expect(out.map((r) => (r as { status?: string; runStatus?: string }).status ?? (r as { runStatus: string }).runStatus)).toEqual([
+      "done",
+      "done",
+      "limit_reached",
+    ]);
+    expect(h.ctx.runs.list(p.id)).toHaveLength(2);
+  });
+
   it("delegate_parallel: runs disjoint scopes concurrently, rejects overlaps and too many tasks", async () => {
     const out: unknown[] = [];
     let concurrent = 0;

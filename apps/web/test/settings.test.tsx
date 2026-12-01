@@ -83,6 +83,20 @@ describe("Settings page", () => {
     expect(await screen.findByText("OK (812 ms)")).toBeInTheDocument();
   });
 
+  it("edits the egress allowlist one domain per line", async () => {
+    let sent: { settings?: { egressAllowlist?: string[] } } | undefined;
+    handlers["PUT /api/settings"] = (init) => {
+      sent = JSON.parse(String(init?.body));
+      return settingsResponse();
+    };
+    renderAt("/settings");
+    const box = await screen.findByLabelText(/Egress allowlist/);
+    await userEvent.type(box, "{End}{Enter}*.githubusercontent.com");
+    expect(box).toHaveValue("registry.npmjs.org\n*.githubusercontent.com");
+    await userEvent.click(screen.getByRole("button", { name: "Save defaults" }));
+    await waitFor(() => expect(sent?.settings?.egressAllowlist).toEqual(["registry.npmjs.org", "*.githubusercontent.com"]));
+  });
+
   it("shows the exposure banner when bound to a non-loopback host", async () => {
     handlers["GET /api/settings"] = () =>
       settingsResponse({ server: { dataDir: "/tmp", host: "0.0.0.0", port: 4310, hostIsLoopback: false } });

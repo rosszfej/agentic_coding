@@ -43,7 +43,8 @@ export async function executeRun(req: RunRequest, deps: RunnerDeps): Promise<Run
     skills: req.librarySkills,
     tools: req.allowedTools,
     allowedTools: req.allowedTools,
-    permissionMode: "acceptEdits",
+    // Tools outside allowedTools are refused and nothing ever prompts; the hook enforces paths.
+    permissionMode: "dontAsk",
     hooks: { PreToolUse: [{ hooks: [createToolGuard(policy, emit)], onFailure: "block" }] },
     abortController,
     env: { ...(deps.env ?? process.env), CLAUDE_AGENT_SDK_CLIENT_APP: "ac2-runner/0.1.0" },
@@ -95,21 +96,48 @@ export async function executeRun(req: RunRequest, deps: RunnerDeps): Promise<Run
     }
   }
 
-  const commitSha = await finalize(req, report, policy, deps);
+  const { commitSha, violations } = await finalize(req, report, policy, deps);
+  if (violations.length) report = { ...report, policyViolations: violations };
   const result: RunResult = { report, commitSha, sessionId };
   emit("result", result);
   return result;
 }
 
-/** Reverts changes that violate the write policy (e.g. made via Bash), then commits the rest. */
-async function finalize(req: RunRequest, report: Report, policy: WritePolicyChecker, deps: RunnerDeps): Promise<string | null> {
+const MAX_REVERT_PASSES = 3;
+
+/**
+ * Post-run policy check (SPEC §4.3 step 7), then the commit. Catches writes made through
+ * Bash, which the hook cannot see:
+ * - changed paths outside the policy are restored / deleted. Repeated until stable, because
+ *   reverting a tampered .gitignore can reveal files it was hiding;
+ * - git-ignored files that an explicit rule denies are deleted, since they would never show up
+ *   in a commit but later runs would still load them.
+ */
+async function finalize(
+  req: RunRequest,
+  report: Report,
+  policy: WritePolicyChecker,
+  deps: RunnerDeps,
+): Promise<{ commitSha: string | null; violations: string[] }> {
   const { git, emit } = deps;
+  const violations = new Set<string>();
   try {
-    const violations = (await git.changedFiles()).filter((p) => !policy.check(p).allowed);
-    if (violations.length) {
-      await git.revert(violations);
-      emit("policy.reverted", { paths: violations, reason: "changed outside the agent's write policy" });
+    for (let pass = 0; pass < MAX_REVERT_PASSES; pass++) {
+      const bad = (await git.changedFiles()).filter((p) => !policy.check(p).allowed);
+      if (!bad.length) break;
+      await git.revert(bad);
+      bad.forEach((p) => violations.add(p));
     }
+    // .claude/ is wiped and rebuilt by the server before every run, so it is not checked here.
+    const hidden = (await git.ignoredFiles()).filter((p) => !p.startsWith(".claude") && policy.isExplicitlyDenied(p));
+    if (hidden.length) {
+      await git.revert(hidden);
+      hidden.forEach((p) => violations.add(p));
+    }
+    if (violations.size) {
+      emit("policy.reverted", { paths: [...violations], reason: "changed outside the agent's write policy" });
+    }
+
     const firstLine = report.summary.split("\n")[0]!.trim().slice(0, 200);
     const prefix = report.status === "done" ? "" : `(${report.status}) `;
     const sha = await git.commitAll(`[${req.agent}] ${prefix}${firstLine}`, {
@@ -117,10 +145,10 @@ async function finalize(req: RunRequest, report: Report, policy: WritePolicyChec
       email: `ac2-${req.agent}@ac2.local`,
     });
     if (sha) emit("commit", { sha, message: firstLine });
-    return sha;
+    return { commitSha: sha, violations: [...violations] };
   } catch (err) {
     emit("runner.error", { message: `finalize failed: ${err instanceof Error ? err.message : String(err)}` });
-    return null;
+    return { commitSha: null, violations: [...violations] };
   }
 }
 

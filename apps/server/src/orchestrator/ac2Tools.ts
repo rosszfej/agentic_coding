@@ -28,16 +28,35 @@ export interface Ac2ToolDeps {
   events: EventBus;
 }
 
+/** Delegations still allowed in the current turn (SPEC §4.5 runaway cap); shared by all tools of a turn. */
+export interface RunBudget {
+  remaining: number;
+  max: number;
+}
+
 export type DelegateResult =
   | { status: "limit_reached"; fixRounds: { used: number; max: number }; message: string }
+  | { status: "limit_reached"; runsPerMessage: number; message: string }
   | { runId: string; runStatus: string; commitSha: string | null; report: Report };
 
 /**
  * The orchestrator's only way to affect the world (SPEC §4.2). All limits are enforced here,
  * in server code: fix rounds, parallelism, write-scope overlap, read-only file access.
  */
-export function createAc2Tools(projectId: string, d: Ac2ToolDeps): Ac2Tool[] {
+export function createAc2Tools(
+  projectId: string,
+  d: Ac2ToolDeps,
+  budget: RunBudget = { remaining: Infinity, max: Infinity },
+): Ac2Tool[] {
   const delegateOne = async (input: DelegateInput): Promise<DelegateResult> => {
+    if (budget.remaining <= 0) {
+      return {
+        status: "limit_reached",
+        runsPerMessage: budget.max,
+        message: `This user message already used ${budget.max} delegations. Stop and report to the user what was done and what is left.`,
+      };
+    }
+    budget.remaining--;
     if (input.kind === "fix" && !d.projects.tryConsumeFixRound(projectId)) {
       const p = d.projects.get(projectId);
       return {
@@ -57,7 +76,7 @@ export function createAc2Tools(projectId: string, d: Ac2ToolDeps): Ac2Tool[] {
     tool({
       name: "delegate",
       description:
-        "Run one agent on one task and wait for its report. kind=fix uses one fix round; if none are left it returns {status:'limit_reached'} without running.",
+        "Run one agent on one task and wait for its report. kind=fix uses one fix round; if none are left, or this user message has used up its delegations, it returns {status:'limit_reached'} without running.",
       shape: delegateShape,
       handler: (args) => delegateOne(DelegateInput.parse(args)),
     }),

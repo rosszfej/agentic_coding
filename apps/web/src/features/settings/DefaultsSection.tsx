@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { GATE_IDS, GlobalSettings, type GateId } from "@ac2/shared";
-import { Button, Checkbox, Field, Section, Status, TextInput } from "../../components/ui";
+import { Button, Checkbox, Field, Section, Status, TextArea, TextInput } from "../../components/ui";
 import { useUpdateSettings } from "./api";
 
 type Editable = Omit<GlobalSettings, "llmMode">;
@@ -15,8 +15,13 @@ const GATE_LABELS: Record<GateId, string> = {
 /** Global defaults for new projects, concurrency and container limits (SPEC §9.1 Settings). */
 export function DefaultsSection({ settings }: { settings: GlobalSettings }) {
   const [form, setForm] = useState<Editable>(settings);
+  // Raw textarea text, so typing a newline is not swallowed; parsed into the list on change.
+  const [allowlistText, setAllowlistText] = useState(settings.egressAllowlist.join("\n"));
   const update = useUpdateSettings();
-  useEffect(() => setForm(settings), [settings]);
+  useEffect(() => {
+    setForm(settings);
+    setAllowlistText(settings.egressAllowlist.join("\n"));
+  }, [settings]);
 
   const parsed = GlobalSettings.omit({ llmMode: true }).safeParse(form);
   const dirty = JSON.stringify(form) !== JSON.stringify(stripMode(settings));
@@ -59,16 +64,40 @@ export function DefaultsSection({ settings }: { settings: GlobalSettings }) {
         <Field label="Container memory (MB)">
           <TextInput min={512} step={256} {...num((f) => f.container.memoryMb, (f, v) => ({ ...f, container: { ...f.container, memoryMb: v } }))} />
         </Field>
+        <Field label="Max runs per chat message">
+          <TextInput min={1} {...num((f) => f.maxRunsPerUserMessage, (f, v) => ({ ...f, maxRunsPerUserMessage: v }))} />
+        </Field>
         <Field label="Container idle stop (min)">
           <TextInput min={1} {...num((f) => f.container.idleStopMinutes, (f, v) => ({ ...f, container: { ...f.container, idleStopMinutes: v } }))} />
         </Field>
       </div>
 
+      <Field
+        label="Egress allowlist"
+        hint="One domain per line; *.example.com matches subdomains. Containers can reach nothing else (the LLM goes through the ac2 proxy)."
+      >
+        <TextArea
+          rows={3}
+          value={allowlistText}
+          onChange={(e) => {
+            setAllowlistText(e.target.value);
+            setForm({ ...form, egressAllowlist: e.target.value.split("\n").map((l) => l.trim()).filter(Boolean) });
+          }}
+        />
+      </Field>
+
       <div className="flex items-center gap-2">
         <Button disabled={!dirty || !parsed.success || update.isPending} onClick={() => parsed.success && update.mutate({ settings: parsed.data })}>
           Save defaults
         </Button>
-        <Button variant="secondary" disabled={!dirty} onClick={() => setForm(settings)}>
+        <Button
+          variant="secondary"
+          disabled={!dirty}
+          onClick={() => {
+            setForm(settings);
+            setAllowlistText(settings.egressAllowlist.join("\n"));
+          }}
+        >
           Discard
         </Button>
         {!parsed.success && <Status tone="error">{parsed.error.issues[0]?.path.join(".")}: {parsed.error.issues[0]?.message}</Status>}

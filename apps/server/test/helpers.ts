@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { execFile } from "node:child_process";
 import { PassThrough } from "node:stream";
+import { promisify } from "node:util";
 import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { FastifyInstance } from "fastify";
 import { pino } from "pino";
@@ -16,13 +18,13 @@ import { loadConfig } from "../src/config.js";
 import type { AppContext } from "../src/context.js";
 import { openDatabase } from "../src/db/client.js";
 import type { DockerService } from "../src/docker/dockerService.js";
-import type { ContainerInfo, ExecHandle, WorkspaceRuntime, WorkspaceTarget } from "../src/docker/workspaceRuntime.js";
+import type { ContainerInfo, ExecHandle, ExecResult, WorkspaceRuntime, WorkspaceTarget } from "../src/docker/workspaceRuntime.js";
 import { EventBus } from "../src/events/eventBus.js";
 import { ProjectFiles } from "../src/files/projectFiles.js";
 import type { ConnectionTester } from "../src/llm/connectionTester.js";
-import { createAc2Tools } from "../src/orchestrator/ac2Tools.js";
 import { OrchestratorHost } from "../src/orchestrator/orchestratorHost.js";
 import { ProjectService } from "../src/projects/projectService.js";
+import { RunTokenRegistry } from "../src/proxy/tokens.js";
 import { RunService } from "../src/runs/runService.js";
 import { SecretStore } from "../src/secrets/secretStore.js";
 import { seedDatabase } from "../src/seed.js";
@@ -71,11 +73,27 @@ export type AgentScript = (ctx: {
 export class InProcessRuntime implements WorkspaceRuntime {
   scripts: AgentScript[] = [];
   execEnvs: Record<string, string>[] = [];
+  execs: string[][] = [];
   removed: string[] = [];
+  /** Set to make the next ensureRunning fail (e.g. Docker down). */
+  failEnsure: Error | null = null;
   private readonly controllers = new Map<string, AbortController>();
 
   async ensureRunning(target: WorkspaceTarget): Promise<ContainerInfo> {
+    if (this.failEnsure) throw this.failEnsure;
     return { containerId: `fake-${target.projectId}`, previewPort: 49152 };
+  }
+
+  /** Test-only stand-in for `docker exec`: runs the command on the host in the project folder. */
+  async exec(target: WorkspaceTarget, argv: string[]): Promise<ExecResult> {
+    this.execs.push(argv);
+    try {
+      const { stdout, stderr } = await promisify(execFile)(argv[0]!, argv.slice(1), { cwd: target.dir });
+      return { exitCode: 0, stdout, stderr };
+    } catch (err) {
+      const e = err as { code?: number; stdout?: string; stderr?: string };
+      return { exitCode: typeof e.code === "number" ? e.code : 1, stdout: e.stdout ?? "", stderr: e.stderr ?? "" };
+    }
   }
 
   async execRunner(target: WorkspaceTarget, runId: string, stdin: string, env: Record<string, string>): Promise<ExecHandle> {
@@ -151,7 +169,8 @@ export class FakeOrchestratorBrain {
   /** Optional per-turn failure injection: throw before emitting anything. */
   failNextWith: Error | null = null;
 
-  constructor(private readonly toolDeps: () => Parameters<typeof createAc2Tools>[1]) {}
+  /** Uses the host's own tools for the running turn, so limits like the run budget apply. */
+  constructor(private readonly host: () => OrchestratorHost) {}
 
   query = (({ prompt, options }: { prompt: string; options: Options }) => {
     this.calls.push({ prompt, options });
@@ -159,7 +178,7 @@ export class FakeOrchestratorBrain {
     const fail = this.failNextWith;
     this.failNextWith = null;
     const script = fail ? undefined : this.scripts.shift();
-    const tools = createAc2Tools(projectId, this.toolDeps());
+    const tools = this.host().turnTools(projectId) ?? [];
     const signal = options.abortController!.signal;
     async function* gen(): AsyncGenerator<SDKMessage> {
       if (fail) throw fail;
@@ -189,6 +208,7 @@ export class FakeOrchestratorBrain {
 export interface TestHarness {
   app: FastifyInstance;
   ctx: AppContext;
+  tokens: RunTokenRegistry;
   tester: FakeConnectionTester;
   runtime: InProcessRuntime;
   brain: FakeOrchestratorBrain;
@@ -209,16 +229,23 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
   const secrets = new SecretStore(config.secretsPath);
   const settings = new SettingsService(db);
   const events = new EventBus();
-  const projects = new ProjectService(db, settings, config.projectsDir);
+  const projects = new ProjectService(db, settings, config.projectsDir, runtime);
+  const tokens = new RunTokenRegistry();
   const agents = new AgentSettingsService(db);
   const skills = new SkillResolver(db);
-  const runs = new RunService({ db, projects, agents, skills, settings, secrets, runtime, events, log, killGraceMs: 50 });
+  const runs = new RunService({
+    db, projects, agents, skills, settings, secrets, runtime, events, log, tokens,
+    proxyBaseUrl: "http://host.docker.internal:4311",
+    killGraceMs: 50,
+  });
   const messages = new MessageService(db, events);
   const gates = new GateManager(db, projects, events);
   const files = new ProjectFiles();
   const toolDeps = { projects, runs, gates, settings, files, events };
-  const brain = new FakeOrchestratorBrain(() => toolDeps);
-  const orchestrator = new OrchestratorHost({
+  // eslint-disable-next-line prefer-const
+  let orchestrator: OrchestratorHost;
+  const brain = new FakeOrchestratorBrain(() => orchestrator);
+  orchestrator = new OrchestratorHost({
     config, log, projects, messages, gates, runs, skills, agents, settings, secrets, events, toolDeps,
     query: brain.query,
     baseEnv: {},
@@ -247,6 +274,7 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
   return {
     app,
     ctx,
+    tokens,
     tester,
     runtime,
     brain,

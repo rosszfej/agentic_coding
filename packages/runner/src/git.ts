@@ -8,6 +8,8 @@ const exec = promisify(execFile);
 export interface Git {
   /** Paths (workspace-relative, POSIX) changed since HEAD, including untracked; ignored files excluded. */
   changedFiles(): Promise<string[]>;
+  /** Git-ignored paths present in the work tree (directories collapsed, with a trailing "/"). */
+  ignoredFiles(): Promise<string[]>;
   /** Restores tracked paths to HEAD and deletes untracked ones. */
   revert(paths: string[]): Promise<void>;
   /** Stages everything and commits; returns the sha, or null when there was nothing to commit. */
@@ -35,6 +37,14 @@ export class CliGit implements Git {
     return paths;
   }
 
+  async ignoredFiles(): Promise<string[]> {
+    const out = await this.git(["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=normal"]);
+    return out
+      .split("\0")
+      .filter((e) => e.startsWith("!! "))
+      .map((e) => e.slice(3));
+  }
+
   async revert(paths: string[]): Promise<void> {
     if (paths.length === 0) return;
     const tracked = new Set((await this.git(["ls-files", "-z", "--", ...paths])).split("\0").filter(Boolean));
@@ -47,7 +57,9 @@ export class CliGit implements Git {
     await this.git(["add", "-A"]);
     const staged = await this.git(["diff", "--cached", "--name-only"]);
     if (!staged.trim()) return null;
+    // Hooks disabled entirely (SPEC §4.3 step 8): --no-verify alone still runs post-commit.
     await this.git([
+      "-c", "core.hooksPath=/dev/null",
       "-c", `user.name=${author.name}`,
       "-c", `user.email=${author.email}`,
       "commit", "--no-verify", "-q", "-m", message,

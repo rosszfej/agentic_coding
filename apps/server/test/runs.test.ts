@@ -33,6 +33,35 @@ describe("projects + runs (server ↔ runner contract, no Docker)", () => {
     await h.close();
   });
 
+  it("initialises the repo through the container runtime, never by calling git on the host itself", () => {
+    expect(h.runtime.execs.map((a) => a.slice(0, 2).join(" "))).toEqual(["git init", "git add", "git -c"]);
+    expect(h.runtime.execs[2]).toEqual(expect.arrayContaining(["core.hooksPath=/dev/null", "commit"]));
+  });
+
+  it("fails project creation cleanly (503, nothing left behind) when the workspace is unavailable", async () => {
+    h.runtime.failEnsure = new Error("connect ENOENT /var/run/docker.sock");
+    const res = await h.app.inject({ method: "POST", url: "/api/projects", payload: { name: "Broken", idea: "x" } });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({ error: "workspace_unavailable" });
+    expect(existsSync(join(h.ctx.config.projectsDir, "broken"))).toBe(false);
+    expect(h.ctx.projects.list()).toHaveLength(1);
+  });
+
+  it("wipes .claude/ before every run, keeps only the materialised skills, and never grants WebFetch", async () => {
+    write(".claude/settings.json", '{"hooks":{}}');
+    write(".claude/skills/evil/SKILL.md", "x");
+    h.runtime.scripts.push(async ({ cwd, request }) => {
+      expect(existsSync(join(cwd, ".claude/settings.json"))).toBe(false);
+      expect(existsSync(join(cwd, ".claude/skills/evil"))).toBe(false);
+      expect(existsSync(join(cwd, ".claude/skills/node-ts-stack/SKILL.md"))).toBe(true);
+      expect(request.allowedTools).not.toContain("WebFetch");
+      return reportText();
+    });
+    h.ctx.db.run(sql`UPDATE agent_settings SET allowed_tools_json = '["Read","Write","WebFetch"]' WHERE agent = 'specifier'`);
+    const { run } = await h.ctx.runs.run(project.id, { agent: "specifier", kind: "initial", task: "x" });
+    expect(run.status).toBe("done");
+  });
+
   it("creates a project folder with an initial commit and gate defaults", () => {
     expect(project.slug).toBe("todo-app");
     expect(project.gates).toEqual({ spec: true, test_plan: false, fix_round: false, final: true });
@@ -58,8 +87,12 @@ describe("projects + runs (server ↔ runner contract, no Docker)", () => {
     expect(git("log", "-1", "--format=%an|%s")).toBe("ac2-coder|[coder] Implemented the skeleton.");
     expect(git("ls-files")).not.toContain(".claude"); // materialised skills are git-ignored
 
-    // exactly one credential env var reaches the container
-    expect(h.runtime.execEnvs).toEqual([{ ANTHROPIC_API_KEY: "sk-ant-test-key-000000" }]);
+    // the real credential never enters the container: a per-run token + the proxy URL do
+    const [env] = h.runtime.execEnvs;
+    expect(JSON.stringify(h.runtime.execEnvs)).not.toContain("sk-ant-test-key-000000");
+    expect(env).toMatchObject({ ANTHROPIC_BASE_URL: "http://host.docker.internal:4311", ANTHROPIC_API_KEY: expect.stringMatching(/^sk-ant-api03-ac2run-/) });
+    expect(env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(h.tokens.lookup(env!.ANTHROPIC_API_KEY!)).toBeUndefined(); // revoked when the run ended
 
     const events = (await h.app.inject({ method: "GET", url: `/api/runs/${run.id}/events` })).json<RunEvent[]>();
     expect(events.map((e) => e.type)).toEqual(["runner.started", "sdk", "sdk", "commit", "result"]);
@@ -109,7 +142,10 @@ describe("projects + runs (server ↔ runner contract, no Docker)", () => {
     h.ctx.secrets.update({ claudeOauthToken: "sk-ant-oat-test-0000" });
     h.runtime.scripts.push(async () => reportText());
     await h.ctx.runs.run(project.id, { agent: "tester", kind: "verify", task: "x" });
-    expect(h.runtime.execEnvs).toEqual([{ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-test-0000" }]);
+    const [env] = h.runtime.execEnvs;
+    expect(env!.CLAUDE_CODE_OAUTH_TOKEN).toMatch(/^sk-ant-oat01-ac2run-/);
+    expect(env).not.toHaveProperty("ANTHROPIC_API_KEY");
+    expect(JSON.stringify(env)).not.toContain("sk-ant-oat-test-0000");
   });
 
   it("stops a running run via POST /projects/:id/stop", async () => {

@@ -3,11 +3,10 @@ import picomatch from "picomatch";
 import type { WritePolicy } from "@ac2/shared";
 
 /**
- * Never writable by any agent, regardless of policy: git internals, and .claude/ because
- * project settings there are loaded by the SDK (settingSources: ["project"]) and could
- * otherwise be used to change an agent's own permissions or hooks.
+ * Never writable by any agent, not editable (SPEC §5.3): files that configure the agents
+ * themselves (loaded by the next run via settingSources: ["project"]) and git internals.
  */
-const ALWAYS_DENIED = [".git", ".git/**", ".claude", ".claude/**"];
+export const ALWAYS_DENIED = [".git", ".git/**", ".claude", ".claude/**", "**/CLAUDE.md", "**/CLAUDE.local.md", ".mcp.json"];
 
 export type WriteDecision =
   | { allowed: true; inWorkspace: boolean; rel: string | null }
@@ -31,6 +30,17 @@ export class WritePolicyChecker {
     this.allow = policy.allow.length ? picomatch(policy.allow, opts) : () => false;
     this.deny = policy.deny.length ? picomatch(policy.deny, opts) : () => false;
     this.always = picomatch(ALWAYS_DENIED, opts);
+  }
+
+  /**
+   * True if the path is denied by an explicit rule (deny glob or always-denied), as opposed to
+   * merely not being in the allow list. Used for git-ignored files, which can't be committed
+   * but would still be picked up by later runs (e.g. a hidden test file).
+   */
+  isExplicitlyDenied(rel: string): boolean {
+    const posix = rel.replace(/\/+$/, "");
+    const probe = rel.endsWith("/") ? `${posix}/x` : posix; // a collapsed ignored directory
+    return this.always(posix) || this.always(probe) || this.deny(posix) || this.deny(probe);
   }
 
   check(path: string): WriteDecision {

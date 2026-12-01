@@ -51,6 +51,8 @@ export const RunnerEventPayloads = {
   sdk: z.unknown(),
   "policy.denied": z.object({ tool: z.string(), path: z.string().optional(), command: z.string().optional(), reason: z.string() }),
   "policy.reverted": z.object({ paths: z.array(z.string()), reason: z.string() }),
+  /** Written by the server's proxy (not the runner) into the run's event stream. */
+  "proxy.request": z.object({ route: z.enum(["llm", "connect"]), target: z.string(), allowed: z.boolean(), reason: z.string().optional() }),
   "bash.command": z.object({ command: z.string() }),
   "report.retry": z.object({ error: z.string() }),
   commit: z.object({ sha: z.string(), message: z.string() }),

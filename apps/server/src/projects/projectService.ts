@@ -1,30 +1,38 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { promisify } from "node:util";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { Phase, Project, ProjectCreate, ProjectUpdate } from "@ac2/shared";
 import type { Db } from "../db/client.js";
+import type { WorkspaceRuntime } from "../docker/workspaceRuntime.js";
 import { projects } from "../db/schema.js";
 import { HttpError } from "../http/errors.js";
 import type { SettingsService } from "../settings/settingsService.js";
 
-const exec = promisify(execFile);
 export type ProjectRow = typeof projects.$inferSelect;
 
 /** Ignored in every generated project (SPEC §4.3 step 2 + node-ts-stack conventions). */
 const GITIGNORE = ["node_modules", "dist", "data", ".claude", "test-results", "playwright-report", ".env", ".env.*", ""].join("\n");
 
+/** Git commands that initialise a project, run inside its container (never on the host). */
+const INIT_REPO: string[][] = [
+  ["git", "init", "-q", "-b", "main"],
+  ["git", "add", "-A"],
+  ["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=ac2", "-c", "user.email=ac2@ac2.local",
+    "commit", "-q", "--no-verify", "-m", "[ac2] Initialize project"],
+];
+
 /**
- * Projects: DB row + folder (= the generated app's git repo). Containers are created
- * lazily on first run, so a project can exist before the workspace image is built.
+ * Projects: DB row + folder (= the generated app's git repo) + workspace container.
+ * The server never runs git against a project folder (SPEC §12.1: an agent controls
+ * .git/config and hooks there); repo setup happens via `docker exec` in the container.
  */
 export class ProjectService {
   constructor(
     private readonly db: Db,
     private readonly settings: SettingsService,
     private readonly projectsDir: string,
+    private readonly runtime: WorkspaceRuntime,
   ) {}
 
   list(): Project[] {
@@ -59,7 +67,24 @@ export class ProjectService {
     const slug = this.uniqueSlug(input.name);
     const dir = this.dirOf({ slug });
 
-    await initRepo(dir, input.idea);
+    writeSeedFiles(dir, input.idea);
+    let container: { containerId: string; previewPort: number | null };
+    try {
+      container = await this.runtime.ensureRunning({ projectId: id, dir });
+      for (const argv of INIT_REPO) {
+        const r = await this.runtime.exec({ projectId: id, dir }, argv);
+        if (r.exitCode !== 0) throw new Error(`${argv.slice(0, 2).join(" ")} failed: ${(r.stderr || r.stdout).trim()}`);
+      }
+    } catch (err) {
+      await this.runtime.remove(id).catch(() => undefined);
+      rmSync(dir, { recursive: true, force: true });
+      throw new HttpError(
+        503,
+        "workspace_unavailable",
+        `Could not set up the project's workspace container: ${err instanceof Error ? err.message : String(err)}. ` +
+          "Is Docker running and the workspace image built (Settings → Build workspace image)?",
+      );
+    }
     try {
       this.db
         .insert(projects)
@@ -70,9 +95,12 @@ export class ProjectService {
           idea: input.idea,
           gatesJson: { ...defaults.gateDefaults, ...input.gates },
           maxFixRounds: input.maxFixRounds ?? defaults.maxFixRounds,
+          containerId: container.containerId,
+          previewPort: container.previewPort,
         })
         .run();
     } catch (err) {
+      await this.runtime.remove(id).catch(() => undefined);
       rmSync(dir, { recursive: true, force: true });
       throw err;
     }
@@ -161,15 +189,11 @@ export class ProjectService {
   }
 }
 
-/** git init + .gitignore + docs/IDEA.md, committed as ac2, so every run has a HEAD to diff against. */
-async function initRepo(dir: string, idea: string): Promise<void> {
+/** Files of the initial commit, written on the host (plain files, no git). */
+function writeSeedFiles(dir: string, idea: string): void {
   mkdirSync(join(dir, "docs"), { recursive: true });
   writeFileSync(join(dir, ".gitignore"), GITIGNORE);
   writeFileSync(join(dir, "docs/IDEA.md"), `# Idea\n\n${idea.trim()}\n`);
-  const git = (...args: string[]) => exec("git", args, { cwd: dir });
-  await git("init", "-q", "-b", "main");
-  await git("add", "-A");
-  await git("-c", "user.name=ac2", "-c", "user.email=ac2@ac2.local", "commit", "-q", "--no-verify", "-m", "[ac2] Initialize project");
 }
 
 function toDto(row: ProjectRow): Project {

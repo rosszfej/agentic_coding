@@ -15,7 +15,7 @@ import type { RunService } from "../runs/runService.js";
 import type { SecretStore } from "../secrets/secretStore.js";
 import type { SettingsService } from "../settings/settingsService.js";
 import type { SkillResolver } from "../skills/skillResolver.js";
-import { createAc2Tools, type Ac2ToolDeps } from "./ac2Tools.js";
+import { createAc2Tools, type Ac2Tool, type Ac2ToolDeps } from "./ac2Tools.js";
 import { mcpToolName, MCP_SERVER_NAME, toSdkMcpServer } from "./mcp.js";
 import { buildProjectState, renderStateHeader } from "./projectState.js";
 
@@ -47,6 +47,8 @@ interface ProjectTurnState {
   /** Prompts waiting for the next turn (user messages and ac2 notes), in order. */
   queue: string[];
   abort: AbortController | null;
+  /** Tools of the running turn (they carry the turn's run budget). */
+  tools: Ac2Tool[] | null;
 }
 
 /**
@@ -109,6 +111,11 @@ export class OrchestratorHost {
     };
   }
 
+  /** The tools handed to the SDK for the running turn (same instances the MCP server wraps). */
+  turnTools(projectId: string): Ac2Tool[] | null {
+    return this.state(projectId).tools;
+  }
+
   /** Resolves when the project has no running turn and nothing queued (tests, shutdown). */
   async idle(projectId: string): Promise<void> {
     while (this.state(projectId).busy) await new Promise((r) => setTimeout(r, 10));
@@ -116,7 +123,7 @@ export class OrchestratorHost {
 
   private state(projectId: string): ProjectTurnState {
     let t = this.turns.get(projectId);
-    if (!t) this.turns.set(projectId, (t = { busy: false, queue: [], abort: null }));
+    if (!t) this.turns.set(projectId, (t = { busy: false, queue: [], abort: null, tools: null }));
     return t;
   }
 
@@ -139,6 +146,7 @@ export class OrchestratorHost {
     } finally {
       t.busy = false;
       t.abort = null;
+      t.tools = null;
       this.publishStatus(projectId);
     }
   }
@@ -166,7 +174,9 @@ export class OrchestratorHost {
     mkdirSync(configDir, { recursive: true });
     mkdirSync(cwd, { recursive: true });
 
-    const tools = createAc2Tools(projectId, d.toolDeps);
+    const maxRuns = d.settings.get().maxRunsPerUserMessage;
+    const tools = createAc2Tools(projectId, d.toolDeps, { remaining: maxRuns, max: maxRuns });
+    this.state(projectId).tools = tools;
     const abort = new AbortController();
     this.state(projectId).abort = abort;
     const resume = allowResume ? (project.orchestratorSessionId ?? undefined) : undefined;
