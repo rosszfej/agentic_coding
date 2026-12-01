@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="150" viewBox="0 0 760 150" role="img" aria-label="ac2 colour palette">
+<rect width="760" height="150" fill="#1A1C2C"/>
+<g shape-rendering="crispEdges" stroke="#F4F4F4" stroke-width="2">
+<rect x="20" y="20" width="76" height="64" fill="#1A1C2C"/>
+<rect x="112" y="20" width="76" height="64" fill="#29366F"/>
+<rect x="204" y="20" width="76" height="64" fill="#333C57"/>
+<rect x="296" y="20" width="76" height="64" fill="#0F101B"/>
+<rect x="388" y="20" width="76" height="64" fill="#F4F4F4"/>
+<rect x="480" y="20" width="76" height="64" fill="#94B0C2"/>
+<rect x="572" y="20" width="76" height="64" fill="#FFCD75"/>
+<rect x="664" y="20" width="76" height="64" fill="#A7F070"/>
+</g>
+<g font-family="Consolas, Menlo, monospace" font-size="12" fill="#F4F4F4">
+<text x="20" y="104">bg</text><text x="20" y="122" fill="#94B0C2">#1A1C2C</text>
+<text x="112" y="104">panel</text><text x="112" y="122" fill="#94B0C2">#29366F</text>
+<text x="204" y="104">panel-2</text><text x="204" y="122" fill="#94B0C2">#333C57</text>
+<text x="296" y="104">void</text><text x="296" y="122" fill="#94B0C2">#0F101B</text>
+<text x="388" y="104">text</text><text x="388" y="122" fill="#94B0C2">#F4F4F4</text>
+<text x="480" y="104">text-dim</text><text x="480" y="122" fill="#94B0C2">#94B0C2</text>
+<text x="572" y="104">accent</text><text x="572" y="122" fill="#94B0C2">#FFCD75</text>
+<text x="664" y="104">ok</text><text x="664" y="122" fill="#94B0C2">#A7F070</text>
+</g>
+<g font-family="Consolas, Menlo, monospace" font-size="12" fill="#94B0C2">
+<text x="20" y="142">+ danger fill #B13E53 · danger text / hearts #FF7B8A · line #566C86</text>
+</g>
+</svg>

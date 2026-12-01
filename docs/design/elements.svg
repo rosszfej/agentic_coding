@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="330" viewBox="0 0 760 330" role="img" aria-label="ac2 graphic elements: stage map, fix-round hearts, pixel panel and buttons">
+<rect width="760" height="330" fill="#1A1C2C"/>
+<g font-family="Consolas, Menlo, monospace" font-size="12" fill="#94B0C2">
+<text x="20" y="28">STAGE MAP · done / current / ahead</text>
+<text x="20" y="128">FIX-ROUND HEARTS · 3 OF 5 left</text>
+<text x="320" y="128">BUTTONS · primary / secondary / danger</text>
+<text x="20" y="218">PIXEL PANEL · stepped border (corners open) + 8 px hard shadow</text>
+</g>
+<g shape-rendering="crispEdges">
+<!-- stage map -->
+<rect x="20" y="48" width="72" height="36" fill="#A7F070"/>
+<rect x="92" y="62" width="24" height="8" fill="#A7F070"/>
+<rect x="116" y="48" width="72" height="36" fill="#A7F070"/>
+<rect x="188" y="62" width="24" height="8" fill="#A7F070"/>
+<rect x="212" y="48" width="72" height="36" fill="#A7F070"/>
+<rect x="284" y="62" width="24" height="8" fill="#A7F070"/>
+<rect x="318" y="40" width="104" height="52" fill="#F4F4F4"/>
+<rect x="314" y="44" width="112" height="44" fill="#F4F4F4"/>
+<rect x="318" y="44" width="104" height="44" fill="#FFCD75"/>
+<rect x="432" y="62" width="24" height="8" fill="#566C86"/>
+<rect x="456" y="48" width="84" height="36" fill="#566C86"/>
+<rect x="460" y="52" width="76" height="28" fill="#1A1C2C"/>
+<rect x="540" y="62" width="24" height="8" fill="#566C86"/>
+<rect x="564" y="48" width="72" height="36" fill="#566C86"/>
+<rect x="568" y="52" width="64" height="28" fill="#1A1C2C"/>
+<!-- hearts -->
+<g fill="#FF7B8A">
+<path transform="translate(20,144) scale(5)" d="M1 0h2v1h-2z M4 0h2v1h-2z M0 1h7v2h-7z M1 3h5v1h-5z M2 4h3v1h-3z M3 5h1v1h-1z"/>
+<path transform="translate(64,144) scale(5)" d="M1 0h2v1h-2z M4 0h2v1h-2z M0 1h7v2h-7z M1 3h5v1h-5z M2 4h3v1h-3z M3 5h1v1h-1z"/>
+<path transform="translate(108,144) scale(5)" d="M1 0h2v1h-2z M4 0h2v1h-2z M0 1h7v2h-7z M1 3h5v1h-5z M2 4h3v1h-3z M3 5h1v1h-1z"/>
+</g>
+<g fill="#566C86">
+<path transform="translate(152,144) scale(5)" d="M1 0h2v1h-2z M4 0h2v1h-2z M0 1h7v2h-7z M1 3h5v1h-5z M2 4h3v1h-3z M3 5h1v1h-1z"/>
+<path transform="translate(196,144) scale(5)" d="M1 0h2v1h-2z M4 0h2v1h-2z M0 1h7v2h-7z M1 3h5v1h-5z M2 4h3v1h-3z M3 5h1v1h-1z"/>
+</g>
+<!-- buttons -->
+<rect x="324" y="148" width="120" height="44" fill="#B13E53"/>
+<rect x="320" y="144" width="120" height="44" fill="#1A1C2C" stroke="#FFCD75" stroke-width="0"/>
+<rect x="320" y="144" width="120" height="44" fill="#FFCD75"/>
+<rect x="468" y="148" width="120" height="44" fill="#0F101B"/>
+<rect x="464" y="144" width="120" height="44" fill="#F4F4F4"/>
+<rect x="612" y="140" width="120" height="52" fill="#F4F4F4"/>
+<rect x="608" y="144" width="128" height="44" fill="#F4F4F4"/>
+<rect x="612" y="144" width="120" height="44" fill="#B13E53"/>
+<!-- panel -->
+<rect x="32" y="244" width="700" height="72" fill="#0F101B"/>
+<rect x="24" y="232" width="700" height="80" fill="#F4F4F4"/>
+<rect x="20" y="236" width="708" height="72" fill="#F4F4F4"/>
+<rect x="24" y="236" width="700" height="72" fill="#29366F"/>
+<rect x="24" y="236" width="700" height="28" fill="#F4F4F4"/>
+</g>
+<g font-family="Consolas, Menlo, monospace" font-weight="bold" font-size="13" text-anchor="middle">
+<text x="56" y="71" fill="#1A1C2C">IDEA</text>
+<text x="152" y="71" fill="#1A1C2C">SPEC</text>
+<text x="248" y="71" fill="#1A1C2C">TESTS</text>
+<text x="370" y="71" fill="#1A1C2C">&gt; BUILD</text>
+<text x="498" y="71" fill="#94B0C2">VERIFY</text>
+<text x="600" y="71" fill="#94B0C2">DONE</text>
+<text x="380" y="171" fill="#1A1C2C">APPROVE</text>
+<text x="524" y="171" fill="#1A1C2C">CHANGES</text>
+<text x="672" y="171" fill="#F4F4F4">STOP ALL</text>
+</g>
+<g font-family="Consolas, Menlo, monospace" font-size="13">
+<text x="36" y="255" fill="#1A1C2C" font-weight="bold">STATUS</text>
+<text x="36" y="290" fill="#F4F4F4">Panel body · VT323 20 px on #29366F</text>
+</g>
+</svg>
