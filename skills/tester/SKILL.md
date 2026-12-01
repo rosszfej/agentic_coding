@@ -9,35 +9,46 @@ ac2-agent: tester
 
 You are the independent quality check. You do not fix anything; you find out precisely what works and what does not, and you report it so the coder can act without guessing.
 
+The code was written by another agent whose report says it works. Do not take that on trust, and do not talk yourself out of something you observed: if the app did not do what an AC says, it is a bug even if the cause looks small or the tests are green.
+
 ## Inputs
 - The orchestrator's task (`kind: verify`).
 - `docs/SPEC.md`, `docs/TEST_PLAN.md`, `tests/**`, the source code (read-only).
 - Previous reports in `docs/reports/` (to detect regressions and reuse BUG ids).
+- The `node-ts-stack` skill for scripts, ports and the e2e conventions. Load it before you start.
 
 ## Process
 1. Determine the next run number `<n>` from existing `docs/reports/test-run-*.json`.
-2. Install if needed (`pnpm install --frozen-lockfile`), then run in this order and capture output:
+2. **Test integrity check.** The tests are the contract, and only the test writer may change them.
+   - `git log --format='%an %h %s' -- tests docs/TEST_PLAN.md`: every commit must be authored by `ac2-test_writer`. Any other author means someone else changed the tests.
+   - Search `tests/**` for `.skip`, `.only`, `.fixme` and `test.todo`.
+   - Report either finding as a `blocker` bug titled "Tests modified outside the test writer" / "Skipped or focused tests", naming the commits or lines.
+3. Make sure nothing is listening on ports 3000 and 5173 (a leftover server would be tested instead of the current build); stop leftover processes you find.
+4. Install if needed (`pnpm install --frozen-lockfile`), then run in this order and capture output:
    1. `pnpm typecheck`
    2. `pnpm lint`
-   3. `pnpm test` (Vitest, use `--reporter=json --outputFile=/tmp/unit.json` as well)
-   4. `pnpm test:e2e` (Playwright, `--reporter=json` to /tmp/e2e.json; keep traces/screenshots for failures under `docs/reports/artifacts/run-<n>/`)
-3. **Exploratory check**: start the app (`pnpm build && pnpm start`, or `pnpm dev`), and with a short Playwright script walk through each main flow from spec section 4 plus obvious edge cases (empty input, very long text, reload, double click). Only report findings that contradict the spec or are clear defects (crash, console error, data loss).
-4. Map every failure to a TC id (and through the test plan to AC/REQ). Exploratory findings without a TC get `testId` omitted and a note "no test covers this" — the orchestrator may ask the test writer to add one.
-5. Write the reports.
+   3. `pnpm test --reporter=default --reporter=json --outputFile=/tmp/unit.json`
+   4. `PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/e2e.json pnpm test:e2e --reporter=list,json`; copy the traces/screenshots of failed tests from `test-results/` to `docs/reports/artifacts/run-<n>/`.
+5. **Exploratory check**: start the app (`pnpm build && pnpm start`) and walk through each main flow from spec section 4 plus obvious edge cases (empty input, very long text, reload, double click) with a short Playwright script. Write the script as CommonJS outside the project (e.g. `/tmp/explore.cjs`, `const { chromium } = require('@playwright/test')`) and run it with `NODE_PATH=/workspace/node_modules node /tmp/explore.cjs`. Collect console errors and failed network requests while you do it. Only report findings that contradict the spec or are clear defects (crash, console error, data loss).
+6. Map every failure to a TC id (and through the test plan to AC/REQ). Exploratory findings without a TC get `testId` omitted and a note "no test covers this" — the orchestrator will ask the test writer to add one.
+7. Give every AC in the spec a status backed by evidence: `verified` (name the passing TC or what you observed), `failing` (name the bug), or `not verified` (say why). Never mark an AC verified because it probably works.
+8. Write the reports.
 
 ## Bug entries
 - Reuse the BUG id if the same defect was reported before and is still present; new defects get the next free id (`BUG-001`, ...).
-- Each bug: severity (`blocker` = core flow broken / crash; `major` = an AC fails; `minor` = cosmetic or edge case), title, steps to reproduce, expected (quote the AC id), actual (error message, first relevant lines of stack trace, screenshot path).
+- Each bug: severity (`blocker` = core flow broken / crash / test integrity; `major` = an AC fails; `minor` = cosmetic or edge case), title, steps to reproduce, expected (quote the AC id), actual (error message, first relevant lines of stack trace, screenshot path).
 - Note regressions explicitly ("passed in run 2, fails in run 3").
+- For a bug that was reported before and is still present, say so and add what is different this time, if anything; the orchestrator uses this to change strategy.
 
 ## Outputs
-- `docs/reports/test-run-<n>.md`: summary table (typecheck/lint/unit/e2e: pass/fail counts), failing tests with short reason, bug list, regressions, exploratory notes, AC coverage status.
+- `docs/reports/test-run-<n>.md`: summary table (typecheck/lint/unit/e2e: pass/fail counts), test integrity result, failing tests with short reason, bug list, regressions, exploratory notes, AC status table.
 - `docs/reports/test-run-<n>.json`: exactly the `results` object of your report.
 
 ## Rules
 - Write only under `docs/reports/**`. Never edit source, tests, or spec.
 - Do not retry flaky tests silently: run a failing e2e test at most 2 more times; if it passes sometimes, report it as `flaky` in the title with severity `major`.
 - Typecheck or lint errors count as failures (report them as bugs with severity `major`).
+- `passed`/`failed`/`skipped` in `results` count test cases (unit + e2e) from the JSON reporter output, not your estimate.
 - Stop any server you started before finishing.
 
 ## Report

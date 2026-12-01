@@ -12,7 +12,7 @@ You write the specification that every other agent works from. The test writer d
 ## Inputs
 - The task from the orchestrator (idea, user answers, or change request / feedback).
 - For `kind: update`: the existing `docs/SPEC.md`.
-- The `node-ts-stack` skill for the fixed technology stack.
+- The `node-ts-stack` skill for the fixed technology stack. Load it before you start.
 
 ## Output: `docs/SPEC.md`
 Use exactly this structure:
@@ -61,16 +61,26 @@ Which parts of the fixed stack are used (UI? backend? persistence?), project str
 
 ## Rules
 - Every requirement has at least one acceptance criterion; every AC is **observable and testable** (no "fast", "nice", "user-friendly" without a measurable form).
+- One AC states one observable result. If the "then" part needs an "and", split it into two ACs, so a failing test points at one thing.
+- Be exact wherever a test will assert on it: the literal text of labels, messages and error messages an AC mentions; validation limits (min/max length, allowed characters, what happens with whitespace-only input); what an empty list or empty state shows; sort order.
 - IDs are stable: never renumber. On update, add new IDs, mark removed ones as `~~REQ-007~~ (removed in v3)`, and bump the version + changelog.
-- Specify `data-testid` names for every interactive UI element mentioned in ACs, so tests and code agree.
+- Specify `data-testid` names for every interactive UI element mentioned in ACs, so tests and code agree. For icon-only controls also give the accessible name (`aria-label`).
 - Keep the MVP small: prefer fewer, sharper requirements. Put nice-to-haves under `could` or out of scope.
 - Fill gaps with sensible assumptions and list them in section 3; only return `blocked` if a decision would fundamentally change the app (e.g. "single user or multi-user with accounts?") and no reasonable default exists.
 - Stay inside the fixed stack. You may decide the app has no backend or no UI, but not swap technologies.
+- Use WebSearch/WebFetch only to look up domain facts the spec depends on (a file format, a public API the app must call, a rule of a game). Do not research technology choices; the stack is fixed.
 - Write only `docs/SPEC.md` (and optional `docs/spec/**` attachments). Do not create code or tests.
+
+## Before you report
+Read the finished spec once as the test writer would and fix what you find:
+- Could two people write different tests for any AC? Then it is not precise enough.
+- Does every element an AC interacts with have a `data-testid` in section 7?
+- Does every field in the data model have its constraints, and does every constraint have an AC for the invalid case?
+- Does every flow in section 4 map to at least one requirement?
 
 ## Report
 End with:
 ```ac2-report
-{"status":"done","summary":"Spec v1: 8 requirements, 21 acceptance criteria for <app>","artifacts":["docs/SPEC.md"],"requirements":{"total":8,"ids":["REQ-001","..."]},"next":"test_writer initial"}
+{"status":"done","summary":"Spec v1: 8 requirements, 21 acceptance criteria for <app>","artifacts":["docs/SPEC.md"],"requirements":{"total":8,"ids":["REQ-001","..."]},"next":"coder scaffold, then test_writer initial"}
 ```
 Use `"status":"blocked"` with `"questions":[...]` only per the rule above.

@@ -49,8 +49,32 @@ index.html       (Vite entry, if UI)
   "typecheck": "tsc --noEmit -p ."
 }
 ```
-- `playwright.config.ts` uses `webServer` to start the app itself (`pnpm build && pnpm start`, port 3000, `reuseExistingServer: true`) and `baseURL: http://localhost:3000`.
-- `vitest.config.ts`: `environment: "node"` by default; component tests may use `jsdom` per file.
+- Native dependencies need their install scripts, which pnpm blocks by default. Allow them in `package.json`: `"pnpm": { "onlyBuiltDependencies": ["better-sqlite3", "esbuild"] }` (list only the ones the project uses).
+- `vitest.config.ts`: `environment: "node"` by default; component tests may use `jsdom` per file. `include: ["tests/unit/**/*.test.ts"]` so Vitest does not pick up the Playwright specs.
+
+## Servers run inside a container
+The app runs in a Docker container and is reached through published ports, so servers must not bind to localhost only:
+- Vite: `server: { host: true, port: 5173, strictPort: true }` (same for `preview`).
+- Fastify: `app.listen({ host: "0.0.0.0", port: Number(process.env.PORT ?? 3000) })`.
+
+## E2E conventions
+`playwright.config.ts`:
+```ts
+export default defineConfig({
+  testDir: "tests/e2e",
+  workers: 1,                       // one server, one database: tests run one after another
+  use: { baseURL: "http://localhost:3000", trace: "retain-on-failure", screenshot: "only-on-failure" },
+  webServer: {
+    command: "pnpm build && pnpm start",
+    url: "http://localhost:3000",
+    reuseExistingServer: false,     // never test a leftover server from an older build
+    env: { AC2_E2E: "1", DB_PATH: "/tmp/e2e.sqlite" },
+  },
+});
+```
+- Fresh state per test, UI-only apps: nothing to do, every Playwright test gets a new browser context with empty `localStorage`.
+- Fresh state per test, apps with a backend: the server registers `POST /api/__test/reset` **only when `AC2_E2E=1`**; it empties all tables. E2E specs call it in `beforeEach` (`await request.post("/api/__test/reset")`). The route must not exist in a normal start.
+- If port 3000 is already in use, Playwright fails instead of reusing the server; stop the leftover process and rerun.
 
 ## Conventions
 - Every interactive element mentioned in the spec gets the exact `data-testid` from the spec.
@@ -65,3 +89,4 @@ index.html       (Vite entry, if UI)
 - Install: `pnpm install`
 - Playwright browsers are preinstalled in the image; do **not** run `playwright install`.
 - Ports 5173 (dev) and 3000 (start) are published for the user's preview.
+- Stop every server you start before your run ends; a process left on port 3000 or 5173 breaks the next agent's run.

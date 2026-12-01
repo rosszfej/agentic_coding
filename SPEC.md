@@ -169,11 +169,13 @@ The Orchestrator **cannot** write files or run commands. Everything that changes
 There is no hard-coded pipeline. The Orchestrator decides which agent to call and when, guided by its skill. The **typical** flow:
 
 ```
-idea → Specifier(initial) → [gate: spec] → Test Case Writer(initial)
-     → [gate: test_plan] → Coder(build) (possibly parallel) → Tester(verify)
+idea → Specifier(initial) → [gate: spec] → Coder(build: scaffold only)
+     → Test Case Writer(initial) → [gate: test_plan]
+     → Coder(build) (possibly parallel) → Tester(verify)
      → if failures: [gate: fix_round] → Coder(fix) → Tester(verify) … (≤ max fix rounds)
      → [gate: final] → done
 ```
+The scaffold step comes before the tests so the Test Case Writer can run them and confirm they fail for the right reason. Parallel Coders run only their own unit tests; the full gate (incl. E2E on port 3000) is run by one agent at a time. "Done" means the latest Tester report has 0 failed tests and no open blocker/major bug.
 Change requests from the user later in the chat follow the same pattern with `kind:"update"`: Specifier updates the spec → Test Case Writer adds/changes tests → Coder → Tester.
 
 ### 5.2 Gates (checkboxes)
@@ -197,6 +199,8 @@ Glob allow-lists per agent; any `Write`/`Edit`/`MultiEdit`/`NotebookEdit` outsid
 | Test Case Writer | `docs/TEST_PLAN.md`, `tests/**`, `playwright.config.ts`, `vitest.config.ts` | `src/**`, `docs/SPEC.md` |
 | Coder | everything except the right column | `tests/**`, `docs/SPEC.md`, `docs/TEST_PLAN.md`, `docs/reports/**` |
 | Tester | `docs/reports/**` | everything else |
+
+The glob allow-lists cover the edit tools only; a Bash command can still write anywhere in `/workspace`. As a second line of defence the Tester checks on every run that `tests/**` and `docs/TEST_PLAN.md` were only committed by `ac2-test_writer`.
 
 Paths outside `/workspace` (e.g. `/tmp` for scratch scripts) are writable for all sub-agents; they are not persisted.
 
