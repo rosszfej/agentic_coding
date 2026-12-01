@@ -19,6 +19,16 @@ per-project caps; the API only answers to its own Host/Origin.
 - Docker. Developed on **OrbStack** (macOS); its socket (`~/.orbstack/run/docker.sock`) is picked up
   automatically. Override with `AC2_DOCKER_SOCKET` or `DOCKER_HOST`.
 
+## Start
+```sh
+./start.sh              # checks Node/Docker, installs and builds if needed, opens http://127.0.0.1:4310
+./start.sh --dev        # dev mode with hot reload on http://127.0.0.1:5173
+./start.sh --help       # all options
+```
+It also warns when the runner changed since the workspace image was built (then use
+Settings → Build workspace image before starting a run). Ctrl+C stops ac2; projects, settings and
+credentials stay in `~/ac2-data`.
+
 ## Develop
 ```sh
 pnpm install
