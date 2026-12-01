@@ -1,0 +1,66 @@
+import { mkdirSync } from "node:fs";
+import { pino } from "pino";
+import type { FastifyBaseLogger } from "fastify";
+import { AgentSettingsService } from "./agents/agentSettingsService.js";
+import type { Config } from "./config.js";
+import type { AppContext } from "./context.js";
+import { openDatabase } from "./db/client.js";
+import { createDockerClient } from "./docker/client.js";
+import { DockerodeService } from "./docker/dockerService.js";
+import { WorkspaceImageBuilder } from "./docker/imageBuilder.js";
+import { DockerWorkspaceRuntime } from "./docker/workspaceRuntime.js";
+import { EventBus } from "./events/eventBus.js";
+import { SdkConnectionTester } from "./llm/connectionTester.js";
+import { ProjectService } from "./projects/projectService.js";
+import { RunService } from "./runs/runService.js";
+import { SecretStore } from "./secrets/secretStore.js";
+import { seedDatabase } from "./seed.js";
+import { SettingsService } from "./settings/settingsService.js";
+import { SkillResolver } from "./skills/skillResolver.js";
+
+export interface Bootstrapped {
+  ctx: AppContext;
+  builder: WorkspaceImageBuilder;
+  close(): void;
+}
+
+/**
+ * Composition root shared by the server (main.ts) and the CLI: opens the DB, seeds it,
+ * recovers runs interrupted by a restart, and wires every service.
+ */
+export function bootstrap(config: Config, log: FastifyBaseLogger = pino({ level: config.logLevel })): Bootstrapped {
+  mkdirSync(config.projectsDir, { recursive: true });
+  const { db, close } = openDatabase(config.dbPath);
+  seedDatabase(db, config.skillsDir, log);
+
+  const secrets = new SecretStore(config.secretsPath);
+  const settings = new SettingsService(db);
+  const docker = createDockerClient(config);
+  const builder = new WorkspaceImageBuilder(docker, config.repoRoot, log);
+  const runtime = new DockerWorkspaceRuntime(docker, () => settings.get().container, log);
+  const events = new EventBus();
+  const projects = new ProjectService(db, settings, config.projectsDir);
+  const agents = new AgentSettingsService(db);
+  const skills = new SkillResolver(db);
+  const runs = new RunService({ db, projects, agents, skills, settings, secrets, runtime, events, log });
+
+  const recovered = runs.recoverAfterRestart();
+  if (recovered) log.warn({ recovered }, "marked runs interrupted by a server restart as failed");
+
+  const ctx: AppContext = {
+    config,
+    log,
+    db,
+    secrets,
+    settings,
+    connectionTester: new SdkConnectionTester(secrets),
+    docker: new DockerodeService(docker, builder),
+    runtime,
+    agents,
+    skills,
+    projects,
+    runs,
+    events,
+  };
+  return { ctx, builder, close };
+}

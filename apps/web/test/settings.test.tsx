@@ -28,6 +28,7 @@ beforeEach(() => {
       available: false,
       version: null,
       workspaceImage: { name: "ac2-workspace:latest", present: false },
+      build: { state: "idle", startedAt: null, finishedAt: null, error: null, logTail: [] },
       error: "connect ENOENT",
     }),
   };

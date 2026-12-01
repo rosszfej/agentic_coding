@@ -1,0 +1,277 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
+import type { FastifyBaseLogger } from "fastify";
+import {
+  LIBRARY_SKILLS_DIR,
+  RunnerLine,
+  RunResult,
+  type DelegateInput,
+  type Report,
+  type Run,
+  type RunEvent,
+  type RunRequestInput,
+  type RunStatus,
+} from "@ac2/shared";
+import type { AgentSettingsService } from "../agents/agentSettingsService.js";
+import type { Db } from "../db/client.js";
+import { runEvents, runs } from "../db/schema.js";
+import type { WorkspaceRuntime, WorkspaceTarget } from "../docker/workspaceRuntime.js";
+import type { EventBus } from "../events/eventBus.js";
+import { HttpError } from "../http/errors.js";
+import { credentialFor } from "../llm/credentials.js";
+import type { ProjectService } from "../projects/projectService.js";
+import type { SecretStore } from "../secrets/secretStore.js";
+import type { SettingsService } from "../settings/settingsService.js";
+import type { SkillResolver } from "../skills/skillResolver.js";
+
+export type RunRow = typeof runs.$inferSelect;
+export interface RunOutcome {
+  run: Run;
+  report: Report;
+}
+
+type StopReason = "stopped" | "timeout";
+interface ActiveRun {
+  projectId: string;
+  target: WorkspaceTarget;
+  stopReason: StopReason | null;
+}
+
+export interface RunServiceDeps {
+  db: Db;
+  projects: ProjectService;
+  agents: AgentSettingsService;
+  skills: SkillResolver;
+  settings: SettingsService;
+  secrets: SecretStore;
+  runtime: WorkspaceRuntime;
+  events: EventBus;
+  log: FastifyBaseLogger;
+  /** Grace period between TERM and KILL when stopping a run. */
+  killGraceMs?: number;
+}
+
+const STDERR_TAIL = 4096;
+
+/**
+ * Executes sub-agent runs (SPEC §4.3): resolves skills + settings into a RunRequest,
+ * execs ac2-runner in the project's container, persists and broadcasts every NDJSON
+ * line, enforces the timeout, and records the final report.
+ * Queueing / global concurrency limits arrive in M6; here every run starts immediately.
+ */
+export class RunService {
+  private readonly active = new Map<string, ActiveRun>();
+
+  constructor(private readonly d: RunServiceDeps) {}
+
+  /** Runs one delegation to completion. Never rejects for run-level failures: they become a failed report. */
+  async run(projectId: string, input: DelegateInput): Promise<RunOutcome> {
+    const { db, events } = this.d;
+    const project = this.d.projects.getRow(projectId);
+    const agent = this.d.agents.get(input.agent);
+    if (!agent.writePolicy) throw new Error(`agent ${input.agent} has no write policy`);
+    const role = this.d.skills.roleSkill(projectId, input.agent);
+
+    const runId = randomUUID();
+    db.insert(runs)
+      .values({
+        id: runId,
+        projectId,
+        agent: input.agent,
+        kind: input.kind,
+        task: input.task,
+        status: "running",
+        model: agent.model,
+        skillVersionId: role.versionId,
+        startedAt: new Date().toISOString(),
+      })
+      .run();
+    this.d.projects.touch(projectId);
+    events.publish("run.started", projectId, this.get(runId));
+
+    const target: WorkspaceTarget = { projectId, dir: this.d.projects.dirOf(project) };
+    const active: ActiveRun = { projectId, target, stopReason: null };
+    this.active.set(runId, active);
+
+    let result: RunResult | null = null;
+    let failure: string | null = null;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const credential = credentialFor(this.d.settings.get().llmMode, this.d.secrets);
+      this.materializeLibrarySkills(projectId, target.dir, agent.librarySkills);
+
+      const container = await this.d.runtime.ensureRunning(target);
+      this.d.projects.setContainer(projectId, container.containerId, container.previewPort);
+
+      const request: RunRequestInput = {
+        runId,
+        agent: input.agent,
+        kind: input.kind,
+        task: input.task,
+        files: input.files,
+        roleSkill: { name: role.name, versionId: role.versionId, body: role.body },
+        librarySkills: agent.librarySkills,
+        model: agent.model,
+        maxTurns: agent.maxTurns,
+        allowedTools: agent.allowedTools,
+        writePolicy: agent.writePolicy,
+      };
+      const handle = await this.d.runtime.execRunner(target, runId, JSON.stringify(request), {
+        [credential.name]: credential.value,
+      });
+      if (agent.timeoutS) timer = setTimeout(() => void this.stop(runId, "timeout"), agent.timeoutS * 1000);
+
+      let stderr = "";
+      handle.stderr.on("data", (chunk: Buffer) => {
+        stderr = (stderr + chunk.toString()).slice(-STDERR_TAIL);
+      });
+      let seq = 0;
+      for await (const line of createInterface({ input: handle.stdout, crlfDelay: Infinity })) {
+        const parsed = parseLine(line);
+        if (!parsed) {
+          this.d.log.warn({ runId, line: line.slice(0, 200) }, "non-NDJSON runner output");
+          continue;
+        }
+        this.recordEvent(projectId, runId, seq++, parsed);
+        if (parsed.type === "result") {
+          const r = RunResult.safeParse(parsed.payload);
+          if (r.success) result = r.data;
+        }
+      }
+      const exitCode = await handle.done;
+      if (!result) failure = `runner exited (code ${exitCode ?? "?"}) without a result${stderr ? `: ${stderr.trim().slice(-500)}` : ""}`;
+    } catch (err) {
+      failure = err instanceof Error ? err.message : String(err);
+      this.d.log.error({ runId, err }, "run failed");
+    } finally {
+      clearTimeout(timer);
+      this.active.delete(runId);
+    }
+
+    let status: RunStatus;
+    let report: Report;
+    if (active.stopReason) {
+      status = active.stopReason === "stopped" ? "stopped" : "failed";
+      report = { status: "failed", summary: active.stopReason, artifacts: result?.report.artifacts ?? [] };
+    } else if (result) {
+      status = result.report.status;
+      report = result.report;
+    } else {
+      status = "failed";
+      report = { status: "failed", summary: failure ?? "unknown failure", artifacts: [] };
+    }
+    const commitSha = result?.commitSha ?? null;
+
+    db.update(runs)
+      .set({ status, reportJson: report, commitSha, finishedAt: new Date().toISOString() })
+      .where(eq(runs.id, runId))
+      .run();
+    const run = this.get(runId);
+    events.publish("run.finished", projectId, run);
+    if (commitSha) events.publish("files.changed", projectId, { runId, commitSha });
+    return { run, report };
+  }
+
+  /** User Stop or timeout: TERM the runner, KILL after a grace period. */
+  async stop(runId: string, reason: StopReason = "stopped"): Promise<void> {
+    const active = this.active.get(runId);
+    if (!active || active.stopReason) return;
+    active.stopReason = reason;
+    this.d.log.info({ runId, reason }, "stopping run");
+    await this.d.runtime.signalRun(active.target, runId, "TERM").catch(() => undefined);
+    setTimeout(() => {
+      if (this.active.has(runId)) void this.d.runtime.signalRun(active.target, runId, "KILL").catch(() => undefined);
+    }, this.d.killGraceMs ?? 15_000).unref();
+  }
+
+  async stopProject(projectId: string): Promise<number> {
+    const ids = [...this.active].filter(([, a]) => a.projectId === projectId).map(([id]) => id);
+    await Promise.all(ids.map((id) => this.stop(id)));
+    return ids.length;
+  }
+
+  isActive(runId: string): boolean {
+    return this.active.has(runId);
+  }
+
+  get(runId: string): Run {
+    const row = this.d.db.select().from(runs).where(eq(runs.id, runId)).get();
+    if (!row) throw new HttpError(404, "run_not_found", `Run ${runId} not found`);
+    return toDto(row);
+  }
+
+  list(projectId: string): Run[] {
+    return this.d.db.select().from(runs).where(eq(runs.projectId, projectId)).orderBy(desc(runs.startedAt)).all().map(toDto);
+  }
+
+  events(runId: string, afterSeq = -1): RunEvent[] {
+    this.get(runId);
+    return this.d.db
+      .select()
+      .from(runEvents)
+      .where(and(eq(runEvents.runId, runId), gt(runEvents.seq, afterSeq)))
+      .orderBy(asc(runEvents.seq))
+      .all()
+      .map((e) => ({ seq: e.seq, type: e.type, payload: e.payloadJson, ts: e.ts }));
+  }
+
+  /** SPEC §12: runs that were in flight when the server died become `failed (server restart)`. */
+  recoverAfterRestart(): number {
+    const res = this.d.db
+      .update(runs)
+      .set({
+        status: "failed",
+        reportJson: { status: "failed", summary: "server restart", artifacts: [] },
+        finishedAt: new Date().toISOString(),
+      })
+      .where(inArray(runs.status, ["running", "queued"]))
+      .run();
+    return res.changes;
+  }
+
+  /** SPEC §4.3 step 2: library skills → /workspace/.claude/skills/<name>/SKILL.md (git-ignored). */
+  private materializeLibrarySkills(projectId: string, dir: string, names: string[]): void {
+    const root = join(dir, LIBRARY_SKILLS_DIR);
+    rmSync(root, { recursive: true, force: true });
+    for (const name of names) {
+      const skill = this.d.skills.librarySkill(projectId, name);
+      mkdirSync(join(root, name), { recursive: true });
+      writeFileSync(join(root, name, "SKILL.md"), skill.content);
+    }
+  }
+
+  private recordEvent(projectId: string, runId: string, seq: number, line: RunnerLine): void {
+    this.d.db.insert(runEvents).values({ runId, seq, type: line.type, payloadJson: line.payload, ts: line.ts }).run();
+    this.d.events.publish("run.event", projectId, { runId, seq, type: line.type, payload: line.payload, ts: line.ts });
+  }
+}
+
+function parseLine(line: string): RunnerLine | null {
+  if (!line.trim()) return null;
+  try {
+    const parsed = RunnerLine.safeParse(JSON.parse(line));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function toDto(row: RunRow): Run {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    agent: row.agent,
+    kind: row.kind,
+    task: row.task,
+    status: row.status,
+    model: row.model,
+    skillVersionId: row.skillVersionId,
+    report: row.reportJson ?? null,
+    commitSha: row.commitSha,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt,
+  };
+}

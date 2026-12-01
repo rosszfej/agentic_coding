@@ -1,21 +1,26 @@
-import Docker from "dockerode";
-import type { DockerStatusResponse } from "@ac2/shared";
-
-export const WORKSPACE_IMAGE = "ac2-workspace:latest";
+import type Docker from "dockerode";
+import type { DockerBuildState, DockerStatusResponse } from "@ac2/shared";
+import { WORKSPACE_IMAGE } from "./client.js";
+import type { WorkspaceImageBuilder } from "./imageBuilder.js";
 
 export interface DockerService {
   status(): Promise<DockerStatusResponse>;
+  /** Starts building the workspace image; false if a build is already running. */
+  buildImage(): boolean;
 }
 
-/**
- * Thin wrapper over dockerode. M1 only reports status; container lifecycle,
- * image build and `docker exec` for the runner arrive in M2.
- * Connection follows DOCKER_HOST, else the default local socket.
- */
 export class DockerodeService implements DockerService {
-  constructor(private readonly docker: Docker = new Docker()) {}
+  constructor(
+    private readonly docker: Docker,
+    private readonly builder: WorkspaceImageBuilder,
+  ) {}
+
+  buildImage(): boolean {
+    return this.builder.start();
+  }
 
   async status(): Promise<DockerStatusResponse> {
+    const build: DockerBuildState = this.builder.status();
     try {
       const version = await withTimeout(this.docker.version(), 3000);
       const present = await this.docker
@@ -23,16 +28,13 @@ export class DockerodeService implements DockerService {
         .inspect()
         .then(() => true)
         .catch(() => false);
-      return {
-        available: true,
-        version: version.Version,
-        workspaceImage: { name: WORKSPACE_IMAGE, present },
-      };
+      return { available: true, version: version.Version, workspaceImage: { name: WORKSPACE_IMAGE, present }, build };
     } catch (err) {
       return {
         available: false,
         version: null,
         workspaceImage: { name: WORKSPACE_IMAGE, present: false },
+        build,
         error: err instanceof Error ? err.message : String(err),
       };
     }

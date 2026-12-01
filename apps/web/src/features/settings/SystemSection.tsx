@@ -1,10 +1,12 @@
 import type { SettingsResponse } from "@ac2/shared";
-import { Section, Status } from "../../components/ui";
-import { useDockerStatus } from "./api";
+import { Button, Section, Status } from "../../components/ui";
+import { useBuildImage, useDockerStatus } from "./api";
 
 export function SystemSection({ server }: { server: SettingsResponse["server"] }) {
   const docker = useDockerStatus();
+  const build = useBuildImage();
   const d = docker.data;
+  const building = d?.build.state === "building";
 
   return (
     <Section title="System">
@@ -33,9 +35,21 @@ export function SystemSection({ server }: { server: SettingsResponse["server"] }
         <dd>
           <code>{d?.workspaceImage.name ?? "ac2-workspace:latest"}</code>{" "}
           {d && (d.workspaceImage.present ? <Status tone="ok">present</Status> : <Status tone="neutral">not built</Status>)}
-          {/* "Build workspace image" button arrives with the image in M2. */}
         </dd>
       </dl>
+      <div className="flex items-center gap-2">
+        <Button disabled={!d?.available || building || build.isPending} onClick={() => build.mutate()}>
+          {building ? "Building…" : d?.workspaceImage.present ? "Rebuild workspace image" : "Build workspace image"}
+        </Button>
+        {d?.build.state === "succeeded" && <Status tone="ok">Build finished</Status>}
+        {d?.build.state === "failed" && <Status tone="error">Build failed: {d.build.error}</Status>}
+        {build.error && <Status tone="error">{build.error.message}</Status>}
+      </div>
+      {d && d.build.logTail.length > 0 && (
+        <pre aria-label="Image build log" className="max-h-64 overflow-auto rounded bg-neutral-100 p-2 text-xs dark:bg-neutral-900">
+          {d.build.logTail.join("\n")}
+        </pre>
+      )}
     </Section>
   );
 }

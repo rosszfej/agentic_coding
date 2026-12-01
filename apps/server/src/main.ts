@@ -1,47 +1,30 @@
-import { mkdirSync } from "node:fs";
+import { pino } from "pino";
 import { buildApp } from "./app.js";
+import { bootstrap } from "./bootstrap.js";
 import { isLoopbackHost, loadConfig } from "./config.js";
-import type { AppContext } from "./context.js";
-import { openDatabase } from "./db/client.js";
-import { DockerodeService } from "./docker/dockerService.js";
-import { EventBus } from "./events/eventBus.js";
-import { SdkConnectionTester } from "./llm/connectionTester.js";
-import { SecretStore } from "./secrets/secretStore.js";
-import { seedDatabase } from "./seed.js";
-import { SettingsService } from "./settings/settingsService.js";
+
+const IDLE_SWEEP_MS = 60_000;
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  mkdirSync(config.projectsDir, { recursive: true });
+  const log = pino({ level: config.logLevel });
+  const { ctx, close } = bootstrap(config, log);
 
-  const { db, close } = openDatabase(config.dbPath);
-  const secrets = new SecretStore(config.secretsPath);
-  const ctx: AppContext = {
-    config,
-    db,
-    secrets,
-    settings: new SettingsService(db),
-    connectionTester: new SdkConnectionTester(secrets),
-    docker: new DockerodeService(),
-    events: new EventBus(),
-  };
-
-  const app = await buildApp(ctx, {
-    logger: { level: config.logLevel },
-    serveWeb: process.env.NODE_ENV === "production",
-  });
-
-  seedDatabase(db, config.skillsDir, app.log);
+  const app = await buildApp(ctx, { serveWeb: process.env.NODE_ENV === "production" });
 
   if (!isLoopbackHost(config.host)) {
-    app.log.warn(
-      { host: config.host },
-      "AC2_HOST is not a loopback address: ac2 has no login, anyone who can reach this port controls it",
-    );
+    log.warn({ host: config.host }, "AC2_HOST is not a loopback address: ac2 has no login, anyone who can reach this port controls it");
   }
 
+  // Stop workspace containers that have been idle for too long (SPEC §4.4).
+  const sweep = setInterval(() => {
+    ctx.runtime.stopIdle(ctx.settings.get().container.idleStopMinutes).catch((err: unknown) => log.debug({ err }, "idle sweep failed"));
+  }, IDLE_SWEEP_MS);
+  sweep.unref();
+
   const shutdown = async (signal: string) => {
-    app.log.info({ signal }, "shutting down");
+    log.info({ signal }, "shutting down");
+    clearInterval(sweep);
     await app.close();
     close();
     process.exit(0);
@@ -50,7 +33,7 @@ async function main(): Promise<void> {
   process.once("SIGTERM", () => void shutdown("SIGTERM"));
 
   await app.listen({ host: config.host, port: config.port });
-  app.log.info({ dataDir: config.dataDir }, "ac2 server ready");
+  log.info({ dataDir: config.dataDir }, "ac2 server ready");
 }
 
 main().catch((err: unknown) => {

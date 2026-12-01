@@ -3,13 +3,16 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.25.1",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "pnpm --parallel --filter @ac2/server --filter @ac2/web dev",
     "build": "pnpm -r build",
     "start": "pnpm --filter @ac2/server start",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "db:generate": "pnpm --filter @ac2/server db:generate"
+    "db:generate": "pnpm --filter @ac2/server db:generate",
+    "cli": "pnpm --filter @ac2/server cli"
   }
 }

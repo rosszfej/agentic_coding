@@ -3,13 +3,14 @@
 A locally hosted web app where you chat with an Orchestrator agent that builds a project
 through Specifier, Test Case Writer, Coder and Tester sub-agents. See [SPEC.md](SPEC.md).
 
-**Status:** M1 (skeleton) done: monorepo, Fastify + SQLite + Drizzle, React shell, settings page,
-secrets, test connection.
+**Status:** M1 (skeleton) and M2 (containers & runner) done. Sub-agents run in per-project Docker
+containers via `ac2-runner`; the Orchestrator and chat UI arrive in M3.
 
 ## Requirements
 - Node.js ≥ 22
 - pnpm 12 (`npx pnpm@12 …` works without a global install)
-- Docker (needed from M2; M1 only reports its status)
+- Docker. Developed on **OrbStack** (macOS); its socket (`~/.orbstack/run/docker.sock`) is picked up
+  automatically. Override with `AC2_DOCKER_SOCKET` or `DOCKER_HOST`.
 
 ## Develop
 ```sh
@@ -21,21 +22,39 @@ pnpm build && NODE_ENV=production pnpm start   # one process serving API + built
 pnpm db:generate  # after editing apps/server/src/db/schema.ts: writes a new migration to apps/server/drizzle/
 ```
 
+### Running a sub-agent without the Orchestrator (M2 CLI)
+Set a credential first (Settings page, or `PUT /api/settings`), then:
+```sh
+pnpm cli build-image                                   # or Settings → Build workspace image
+pnpm cli new-project --name "Hello" --idea "A CLI that prints hello"
+pnpm cli run --project hello --agent coder --kind build \
+  --task "Create package.json and src/index.ts that prints hello, plus README.md"
+pnpm cli list                                          # projects and their latest runs
+```
+Each run streams the agent's messages, tool calls and policy denials, then prints the Report.
+The project folder (`~/ac2-data/projects/<slug>`) is a git repo with one commit per run.
+
 | Env var | Default | |
 |---|---|---|
 | `AC2_HOST` | `127.0.0.1` | Non-loopback values trigger a warning banner (there is no login) |
 | `AC2_PORT` | `4310` | |
 | `AC2_DATA_DIR` | `~/ac2-data` | `ac2.sqlite`, `secrets.json` (0600), `projects/` |
 | `AC2_SKILLS_DIR` | `./skills` | Seeded into the DB on first start only |
+| `AC2_DOCKER_SOCKET` | auto | OrbStack socket if present, else `/var/run/docker.sock` |
 | `AC2_LOG_LEVEL` | `info` | |
 
 ## Layout
 ```
-packages/shared   zod schemas + types shared by server, web and (M2) runner: domain enums,
-                  settings, Report, WS events, API DTOs. Consumed from source via the
+packages/shared   zod schemas + types shared by server, web and runner: domain enums,
+                  settings, Report, RunRequest/NDJSON lines, WS events, API DTOs. Consumed from source via the
                   "source" export condition in dev/tests, from dist/ in production builds.
+packages/runner   ac2-runner, bundled into the workspace image (one process per run):
+  src/run.ts        query() → report extraction (+1 retry) → policy verification → commit
+  src/toolGuard.ts  PreToolUse hook: write policy + Bash deny list (denials visible to the agent)
+  src/writePolicy.ts, bashPolicy.ts, report.ts, git.ts   pure, unit-tested building blocks
+docker/           workspace.Dockerfile (Node 22, git, pnpm, Playwright Chromium, runner + Agent SDK)
 apps/server       Fastify API + WebSocket
-  src/main.ts       composition root: builds AppContext, seeds, listens
+  src/main.ts       HTTP server entry; src/cli.ts: developer CLI; both use src/bootstrap.ts
   src/app.ts        buildApp(ctx): pure composition, used by main and tests
   src/context.ts    AppContext: the explicit dependency container (no singletons)
   src/db/           Drizzle schema (SPEC §11) + migrator; migrations in apps/server/drizzle/
@@ -44,7 +63,9 @@ apps/server       Fastify API + WebSocket
   src/settings/     global settings (validated, defaults merged)
   src/skills/       SKILL.md parsing/validation
   src/agents/       default agent settings + write policies (SPEC §5.3, §6.4)
-  src/docker/       dockerode wrapper (status in M1)
+  src/docker/       image build, per-project containers, docker exec of the runner
+  src/projects/     project rows + folders (git init, .gitignore, docs/IDEA.md)
+  src/runs/         RunService: RunRequest → exec → persist/broadcast NDJSON → final report
   src/events/       in-process event bus feeding /ws
   src/http/         routes, WS endpoint, error mapping to the shared ApiError
 apps/web          React + Vite + TanStack Query + react-router

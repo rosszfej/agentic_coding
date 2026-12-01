@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +13,8 @@ const EnvSchema = z.object({
   AC2_DATA_DIR: z.string().min(1).default(resolve(homedir(), "ac2-data")),
   AC2_SKILLS_DIR: z.string().min(1).default(resolve(REPO_ROOT, "skills")),
   AC2_WEB_DIST: z.string().min(1).default(resolve(REPO_ROOT, "apps/web/dist")),
+  /** Docker socket. Unset: DOCKER_HOST if set, else OrbStack's socket if present, else /var/run/docker.sock. */
+  AC2_DOCKER_SOCKET: z.string().min(1).optional(),
   AC2_LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
@@ -24,6 +27,9 @@ export interface Config {
   projectsDir: string;
   skillsDir: string;
   webDist: string;
+  repoRoot: string;
+  /** null → let dockerode use DOCKER_HOST. */
+  dockerSocket: string | null;
   logLevel: z.infer<typeof EnvSchema>["AC2_LOG_LEVEL"];
 }
 
@@ -39,6 +45,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     projectsDir: resolve(dataDir, "projects"),
     skillsDir: resolve(expandHome(parsed.AC2_SKILLS_DIR)),
     webDist: resolve(expandHome(parsed.AC2_WEB_DIST)),
+    repoRoot: REPO_ROOT,
+    dockerSocket: resolveDockerSocket(parsed.AC2_DOCKER_SOCKET, env.DOCKER_HOST),
     logLevel: parsed.AC2_LOG_LEVEL,
   };
 }
@@ -46,6 +54,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 export function isLoopbackHost(host: string): boolean {
   const h = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
   return h === "localhost" || h === "::1" || /^127(\.\d{1,3}){3}$/.test(h);
+}
+
+function resolveDockerSocket(explicit: string | undefined, dockerHost: string | undefined): string | null {
+  if (explicit) return resolve(expandHome(explicit));
+  if (dockerHost) return null;
+  const orbstack = resolve(homedir(), ".orbstack/run/docker.sock");
+  return existsSync(orbstack) ? orbstack : "/var/run/docker.sock";
 }
 
 function expandHome(p: string): string {

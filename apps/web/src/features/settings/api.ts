@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DockerStatusResponse,
@@ -39,6 +40,15 @@ export function useDockerStatus() {
   return useQuery({
     queryKey: settingsKeys.docker,
     queryFn: () => apiRequest("GET", "/docker/status", DockerStatusResponse),
-    refetchInterval: 15_000,
+    // Poll fast while an image build is running, slowly otherwise.
+    refetchInterval: (q) => (q.state.data?.build.state === "building" ? 1_500 : 15_000),
+  });
+}
+
+export function useBuildImage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiRequest("POST", "/docker/build-image", z.object({ started: z.literal(true) })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: settingsKeys.docker }),
   });
 }
