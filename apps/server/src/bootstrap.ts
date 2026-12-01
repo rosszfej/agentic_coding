@@ -2,6 +2,8 @@ import { mkdirSync } from "node:fs";
 import { pino } from "pino";
 import type { FastifyBaseLogger } from "fastify";
 import { AgentSettingsService } from "./agents/agentSettingsService.js";
+import { GateManager } from "./approvals/gateManager.js";
+import { MessageService } from "./chat/messageService.js";
 import type { Config } from "./config.js";
 import type { AppContext } from "./context.js";
 import { openDatabase } from "./db/client.js";
@@ -10,7 +12,9 @@ import { DockerodeService } from "./docker/dockerService.js";
 import { WorkspaceImageBuilder } from "./docker/imageBuilder.js";
 import { DockerWorkspaceRuntime } from "./docker/workspaceRuntime.js";
 import { EventBus } from "./events/eventBus.js";
+import { ProjectFiles } from "./files/projectFiles.js";
 import { SdkConnectionTester } from "./llm/connectionTester.js";
+import { OrchestratorHost } from "./orchestrator/orchestratorHost.js";
 import { ProjectService } from "./projects/projectService.js";
 import { RunService } from "./runs/runService.js";
 import { SecretStore } from "./secrets/secretStore.js";
@@ -44,6 +48,14 @@ export function bootstrap(config: Config, log: FastifyBaseLogger = pino({ level:
   const skills = new SkillResolver(db);
   const runs = new RunService({ db, projects, agents, skills, settings, secrets, runtime, events, log });
 
+  const messages = new MessageService(db, events);
+  const gates = new GateManager(db, projects, events);
+  const files = new ProjectFiles();
+  const orchestrator = new OrchestratorHost({
+    config, log, projects, messages, gates, runs, skills, agents, settings, secrets, events,
+    toolDeps: { projects, runs, gates, settings, files, events },
+  });
+
   const recovered = runs.recoverAfterRestart();
   if (recovered) log.warn({ recovered }, "marked runs interrupted by a server restart as failed");
 
@@ -60,6 +72,10 @@ export function bootstrap(config: Config, log: FastifyBaseLogger = pino({ level:
     skills,
     projects,
     runs,
+    messages,
+    gates,
+    files,
+    orchestrator,
     events,
   };
   return { ctx, builder, close };

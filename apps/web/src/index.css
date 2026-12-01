@@ -1,1 +1,153 @@
+/* ac2 design system (DESIGN.md). Single dark theme, hard pixels only: unit = 4px. */
+@import "@fontsource/press-start-2p/index.css";
+@import "@fontsource/vt323/index.css"; /* incl. latin-ext: chat may be in any language */
 @import "tailwindcss";
+
+:root {
+  --bg: #1a1c2c;
+  --panel: #29366f;
+  --panel-2: #333c57;
+  --void: #0f101b;
+  --line: #566c86;
+  --text: #f4f4f4;
+  --text-dim: #94b0c2;
+  --accent: #ffcd75;
+  --ok: #a7f070;
+  --danger: #b13e53;
+  --danger-text: #ff7b8a;
+
+  --agent-orchestrator: #ffcd75;
+  --agent-specifier: #73eff7;
+  --agent-test_writer: #a7f070;
+  --agent-coder: #ef7d57;
+  --agent-tester: #c99cf5;
+
+  --px: 4px;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-void: var(--void);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-text-dim: var(--text-dim);
+  --color-accent: var(--accent);
+  --color-ok: var(--ok);
+  --color-danger: var(--danger);
+  --color-danger-text: var(--danger-text);
+  --font-pixel: "Press Start 2P", ui-monospace, monospace;
+  --font-body: "VT323", ui-monospace, monospace;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius: 0;
+}
+
+@layer base {
+  html,
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 20px;
+    line-height: 1.25;
+    -webkit-font-smoothing: none;
+  }
+  * {
+    border-radius: 0 !important;
+  }
+  :focus-visible {
+    outline: var(--px) solid var(--accent);
+    outline-offset: var(--px);
+  }
+  ::selection {
+    background: var(--accent);
+    color: var(--bg);
+  }
+}
+
+@layer components {
+  /* Stepped border: one unit on each side, corners left open (DESIGN §4). */
+  .px-border {
+    margin: var(--px);
+    box-shadow:
+      0 calc(-1 * var(--px)) 0 0 var(--text),
+      0 var(--px) 0 0 var(--text),
+      calc(-1 * var(--px)) 0 0 0 var(--text),
+      var(--px) 0 0 0 var(--text);
+  }
+  /* Pixel panel: stepped border + 8px hard shadow. */
+  .px-panel {
+    margin: var(--px);
+    background: var(--panel);
+    box-shadow:
+      0 calc(-1 * var(--px)) 0 0 var(--text),
+      0 var(--px) 0 0 var(--text),
+      calc(-1 * var(--px)) 0 0 0 var(--text),
+      var(--px) 0 0 0 var(--text),
+      8px 8px 0 var(--px) var(--void);
+  }
+  .px-title {
+    background: var(--text);
+    color: var(--bg);
+    font-family: var(--font-pixel);
+    font-size: 10px;
+    line-height: 1;
+    text-transform: uppercase;
+    padding: 8px 12px;
+  }
+  .px-label {
+    font-family: var(--font-pixel);
+    font-size: 10px;
+    line-height: 1.4;
+    text-transform: uppercase;
+  }
+  .px-shadow {
+    box-shadow: var(--px) var(--px) 0 var(--void);
+  }
+
+  .blink-frame {
+    animation: blink-frame 1s steps(1) infinite;
+  }
+  .cursor-block::after {
+    content: "█";
+    animation: blink 1s steps(1) infinite;
+  }
+  .sprite-idle {
+    animation: sprite-idle 500ms steps(1) infinite;
+  }
+  .flash {
+    animation: flash 240ms steps(1) 2;
+  }
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes blink-frame {
+  50% {
+    outline-color: transparent;
+  }
+}
+@keyframes sprite-idle {
+  50% {
+    transform: translateY(calc(-1 * var(--px)));
+  }
+}
+@keyframes flash {
+  50% {
+    filter: brightness(1.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

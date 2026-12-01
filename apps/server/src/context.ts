@@ -1,11 +1,15 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { AgentSettingsService } from "./agents/agentSettingsService.js";
+import type { GateManager } from "./approvals/gateManager.js";
+import type { MessageService } from "./chat/messageService.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db/client.js";
 import type { DockerService } from "./docker/dockerService.js";
 import type { WorkspaceRuntime } from "./docker/workspaceRuntime.js";
 import type { EventBus } from "./events/eventBus.js";
+import type { ProjectFiles } from "./files/projectFiles.js";
 import type { ConnectionTester } from "./llm/connectionTester.js";
+import type { OrchestratorHost } from "./orchestrator/orchestratorHost.js";
 import type { ProjectService } from "./projects/projectService.js";
 import type { RunService } from "./runs/runService.js";
 import type { SecretStore } from "./secrets/secretStore.js";
@@ -15,7 +19,7 @@ import type { SkillResolver } from "./skills/skillResolver.js";
 /**
  * Explicit dependency container passed to route plugins.
  * Built in bootstrap.ts (server + CLI); tests build their own with fakes (no module-level singletons).
- * Later milestones add: orchestratorHost, gateManager, skillStore (editing).
+ * Later milestones add: skillStore (editing), run queue.
  */
 export interface AppContext {
   config: Config;
@@ -30,5 +34,9 @@ export interface AppContext {
   skills: SkillResolver;
   projects: ProjectService;
   runs: RunService;
+  messages: MessageService;
+  gates: GateManager;
+  files: ProjectFiles;
+  orchestrator: OrchestratorHost;
   events: EventBus;
 }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Gates, Phase, RunKind, RunStatus, SubAgentId } from "./domain.js";
+import { ApprovalStatus, GateId, Gates, MessageRole, Phase, RunKind, RunStatus, SubAgentId } from "./domain.js";
 import { Report } from "./report.js";
 import { GlobalSettings, LlmMode, SecretStatus } from "./settings.js";
 
@@ -153,3 +153,74 @@ export const DelegateInput = z.object({
   files: z.array(z.string()).optional(),
 });
 export type DelegateInput = z.infer<typeof DelegateInput>;
+
+/* ---------- Orchestrator, chat, approvals (M3) ---------- */
+
+export const ChatMessage = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  role: MessageRole,
+  content: z.string(),
+  createdAt: z.string(),
+});
+export type ChatMessage = z.infer<typeof ChatMessage>;
+
+export const MessageCreate = z.object({ text: z.string().trim().min(1).max(20_000) });
+export type MessageCreate = z.infer<typeof MessageCreate>;
+
+export const Approval = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  gate: GateId,
+  summary: z.string(),
+  files: z.array(z.string()),
+  status: ApprovalStatus,
+  feedback: z.string().nullable(),
+  createdAt: z.string(),
+  resolvedAt: z.string().nullable(),
+});
+export type Approval = z.infer<typeof Approval>;
+
+export const ApprovalResolve = z.object({
+  approved: z.boolean(),
+  feedback: z.string().trim().max(20_000).optional(),
+});
+export type ApprovalResolve = z.infer<typeof ApprovalResolve>;
+
+export const FixRoundsAdd = z.object({ add: z.number().int().min(1).max(50) });
+export type FixRoundsAdd = z.infer<typeof FixRoundsAdd>;
+
+/** Live, non-persisted status of a project (GET /projects/:id/status, `orchestrator.status` event). */
+export const ProjectLiveStatus = z.object({
+  orchestratorBusy: z.boolean(),
+  queuedMessages: z.number().int(),
+  activeRunIds: z.array(z.string()),
+  pendingApprovalIds: z.array(z.string()),
+});
+export type ProjectLiveStatus = z.infer<typeof ProjectLiveStatus>;
+
+/** What `get_project_state` returns to the orchestrator (SPEC §4.2). */
+export const ProjectState = z.object({
+  phase: Phase,
+  gates: Gates,
+  fixRounds: z.object({ used: z.number().int(), max: z.number().int() }),
+  runs: z.object({
+    total: z.number().int(),
+    active: z.number().int(),
+    recent: z.array(
+      z.object({ id: z.string(), agent: SubAgentId, kind: RunKind, status: RunStatus, summary: z.string().nullable() }),
+    ),
+  }),
+  lastTestReport: z
+    .object({
+      runId: z.string(),
+      passed: z.number().int(),
+      failed: z.number().int(),
+      skipped: z.number().int(),
+      bugs: z.array(z.object({ id: z.string(), severity: z.enum(["blocker", "major", "minor"]), title: z.string() })),
+    })
+    .nullable(),
+  openBugIds: z.array(z.string()),
+  pendingApprovals: z.array(z.object({ id: z.string(), gate: GateId })),
+});
+export type ProjectState = z.infer<typeof ProjectState>;

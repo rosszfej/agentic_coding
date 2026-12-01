@@ -11,8 +11,8 @@ export function SettingsPage() {
   if (error) return <Status tone="error">Could not load settings: {error.message}</Status>;
 
   return (
-    <div className="max-w-4xl space-y-6">
-      <h1 className="text-2xl font-semibold">Settings</h1>
+    <div className="flex max-w-4xl flex-col gap-7">
+      <h1 className="font-pixel text-[16px] uppercase">Settings</h1>
       <LlmAccessSection data={data} />
       <DefaultsSection settings={data.settings} />
       <SystemSection server={data.server} />

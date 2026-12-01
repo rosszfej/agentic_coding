@@ -3,8 +3,9 @@
 A locally hosted web app where you chat with an Orchestrator agent that builds a project
 through Specifier, Test Case Writer, Coder and Tester sub-agents. See [SPEC.md](SPEC.md).
 
-**Status:** M1 (skeleton) and M2 (containers & runner) done. Sub-agents run in per-project Docker
-containers via `ac2-runner`; the Orchestrator and chat UI arrive in M3.
+**Status:** M1–M3 done. Create a project from an idea in the web UI; the Orchestrator plans,
+delegates to sub-agents in per-project Docker containers, and asks for approval at the enabled
+gates. Activity lanes, docs, files, tests and preview arrive in M4.
 
 ## Requirements
 - Node.js ≥ 22
@@ -66,11 +67,17 @@ apps/server       Fastify API + WebSocket
   src/docker/       image build, per-project containers, docker exec of the runner
   src/projects/     project rows + folders (git init, .gitignore, docs/IDEA.md)
   src/runs/         RunService: RunRequest → exec → persist/broadcast NDJSON → final report
+  src/orchestrator/ OrchestratorHost (one SDK session per project, no built-in tools, queued
+                    turns, streaming), ac2Tools (delegate, gates, phases, read-only files: all
+                    limits enforced here), mcp.ts (in-process MCP adapter), projectState
+  src/approvals/    GateManager: disabled gates auto-approve; enabled ones block until the user decides
+  src/chat/, src/files/   message history; realpath-checked read-only project file access
   src/events/       in-process event bus feeding /ws
   src/http/         routes, WS endpoint, error mapping to the shared ApiError
 apps/web          React + Vite + TanStack Query + react-router
   src/lib/api.ts    typed fetch; every response is validated with the shared schema
-  src/features/     one folder per feature (settings now; projects, skills, … later)
-  src/components/   layout + UI primitives (visual design comes later from a separate spec)
+  src/features/     projects (list, workspace: chat, agent party, status) and settings
+  src/lib/ws.ts     one reconnecting WebSocket; useProjectLive applies events to the query cache
+  src/components/   app bar, UI primitives and pixel elements (sprites, stage map, hearts) per DESIGN.md
 skills/           default skills (seed data)
 ```

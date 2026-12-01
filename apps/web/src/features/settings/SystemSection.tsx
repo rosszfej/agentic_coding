@@ -10,18 +10,18 @@ export function SystemSection({ server }: { server: SettingsResponse["server"] }
 
   return (
     <Section title="System">
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-        <dt className="font-medium">Data directory</dt>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
+        <dt className="px-label text-text-dim">Data directory</dt>
         <dd>
           <code>{server.dataDir}</code>
         </dd>
-        <dt className="font-medium">Listening on</dt>
+        <dt className="px-label text-text-dim">Listening on</dt>
         <dd>
           <code>
             {server.host}:{server.port}
           </code>
         </dd>
-        <dt className="font-medium">Docker</dt>
+        <dt className="px-label text-text-dim">Docker</dt>
         <dd>
           {docker.isPending ? (
             <Status tone="neutral">Checking…</Status>
@@ -31,7 +31,7 @@ export function SystemSection({ server }: { server: SettingsResponse["server"] }
             <Status tone="error">Not reachable{d?.error ? `: ${d.error}` : ""}</Status>
           )}
         </dd>
-        <dt className="font-medium">Workspace image</dt>
+        <dt className="px-label text-text-dim">Workspace image</dt>
         <dd>
           <code>{d?.workspaceImage.name ?? "ac2-workspace:latest"}</code>{" "}
           {d && (d.workspaceImage.present ? <Status tone="ok">present</Status> : <Status tone="neutral">not built</Status>)}
@@ -46,7 +46,7 @@ export function SystemSection({ server }: { server: SettingsResponse["server"] }
         {build.error && <Status tone="error">{build.error.message}</Status>}
       </div>
       {d && d.build.logTail.length > 0 && (
-        <pre aria-label="Image build log" className="max-h-64 overflow-auto rounded bg-neutral-100 p-2 text-xs dark:bg-neutral-900">
+        <pre aria-label="Image build log" className="max-h-64 overflow-auto bg-void p-2 font-mono text-[13px] text-text-dim">
           {d.build.logTail.join("\n")}
         </pre>
       )}

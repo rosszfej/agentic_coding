@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { desc, eq } from "drizzle-orm";
-import type { Project, ProjectCreate, ProjectUpdate } from "@ac2/shared";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
+import type { Phase, Project, ProjectCreate, ProjectUpdate } from "@ac2/shared";
 import type { Db } from "../db/client.js";
 import { projects } from "../db/schema.js";
 import { HttpError } from "../http/errors.js";
@@ -96,6 +96,40 @@ export class ProjectService {
 
   setContainer(id: string, containerId: string, previewPort: number | null): void {
     this.db.update(projects).set({ containerId, previewPort }).where(eq(projects.id, id)).run();
+  }
+
+  setPhase(id: string, phase: Phase): Project {
+    this.getRow(id);
+    this.db.update(projects).set({ phase, updatedAt: new Date().toISOString() }).where(eq(projects.id, id)).run();
+    return this.get(id);
+  }
+
+  setSession(id: string, sessionId: string | null): void {
+    this.db.update(projects).set({ orchestratorSessionId: sessionId }).where(eq(projects.id, id)).run();
+  }
+
+  /**
+   * Atomically uses one fix round if the limit allows it (SPEC §5.2). The check and the
+   * increment are one UPDATE, so parallel `fix` delegations can never exceed the limit.
+   */
+  tryConsumeFixRound(id: string): boolean {
+    const res = this.db
+      .update(projects)
+      .set({ fixRoundsUsed: sql`${projects.fixRoundsUsed} + 1`, updatedAt: new Date().toISOString() })
+      .where(and(eq(projects.id, id), lt(projects.fixRoundsUsed, projects.maxFixRounds)))
+      .run();
+    return res.changes === 1;
+  }
+
+  /** "Allow N more fix rounds": raises the project's limit. */
+  addFixRounds(id: string, add: number): Project {
+    this.getRow(id);
+    this.db
+      .update(projects)
+      .set({ maxFixRounds: sql`${projects.maxFixRounds} + ${add}`, updatedAt: new Date().toISOString() })
+      .where(eq(projects.id, id))
+      .run();
+    return this.get(id);
   }
 
   touch(id: string): void {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { GATE_IDS, GlobalSettings, type GateId } from "@ac2/shared";
-import { Button, Field, Section, Status, TextInput } from "../../components/ui";
+import { Button, Checkbox, Field, Section, Status, TextInput } from "../../components/ui";
 import { useUpdateSettings } from "./api";
 
 type Editable = Omit<GlobalSettings, "llmMode">;
@@ -30,17 +30,15 @@ export function DefaultsSection({ settings }: { settings: GlobalSettings }) {
   return (
     <Section title="Defaults & limits" description="Gate defaults apply to new projects; each project can override them.">
       <fieldset>
-        <legend className="text-sm font-medium">Approval gates</legend>
+        <legend className="px-label text-text-dim">Approval gates</legend>
         <div className="mt-1 flex flex-wrap gap-4">
           {GATE_IDS.map((g) => (
-            <label key={g} className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={form.gateDefaults[g]}
-                onChange={(e) => setForm({ ...form, gateDefaults: { ...form.gateDefaults, [g]: e.target.checked } })}
-              />
-              {GATE_LABELS[g]}
-            </label>
+            <Checkbox
+              key={g}
+              label={GATE_LABELS[g]}
+              checked={form.gateDefaults[g]}
+              onChange={(e) => setForm({ ...form, gateDefaults: { ...form.gateDefaults, [g]: e.target.checked } })}
+            />
           ))}
         </div>
       </fieldset>

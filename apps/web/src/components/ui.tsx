@@ -1,15 +1,30 @@
 /**
- * Minimal, unstyled-ish primitives. Visual design lands later (separate design spec);
- * pages use only these so restyling is a change in one place.
+ * UI primitives in the ac2 pixel style (DESIGN.md). Pages use only these, so the look
+ * lives in one place.
  */
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
 
-export function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+/** Pixel panel: stepped border + hard shadow + title bar (DESIGN §6). */
+export function Section({
+  title,
+  description,
+  children,
+  className = "",
+  tone = "panel",
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+  className?: string;
+  tone?: "panel" | "void";
+}) {
   return (
-    <section className="rounded border border-neutral-300 p-4 dark:border-neutral-700">
-      <h2 className="text-lg font-semibold">{title}</h2>
-      {description && <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{description}</p>}
-      <div className="mt-4 space-y-3">{children}</div>
+    <section className={`px-panel flex flex-col ${tone === "void" ? "!bg-void" : ""} ${className}`} aria-label={title}>
+      <h2 className="px-title">{title}</h2>
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        {description && <p className="text-text-dim">{description}</p>}
+        {children}
+      </div>
     </section>
   );
 }
@@ -17,36 +32,67 @@ export function Section({ title, description, children }: { title: string; descr
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="block text-sm font-medium">{label}</span>
-      <div className="mt-1">{children}</div>
-      {hint && <span className="mt-1 block text-xs text-neutral-500">{hint}</span>}
+      <span className="px-label block text-text-dim">{label}</span>
+      <div className="mt-2">{children}</div>
+      {hint && <span className="mt-1 block text-text-dim">{hint}</span>}
     </label>
   );
 }
 
+const inputClass =
+  "w-full max-w-xl bg-void px-2 py-1 text-text placeholder:text-line border-b-4 border-line focus:border-accent focus-visible:outline-none";
+
 export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={`${inputClass} min-h-11 ${props.className ?? ""}`} />;
+}
+
+export function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea {...props} className={`${inputClass} min-h-24 resize-y ${props.className ?? ""}`} />;
+}
+
+type Variant = "primary" | "secondary" | "danger" | "on-accent";
+
+const VARIANTS: Record<Variant, string> = {
+  primary: "bg-accent text-bg px-shadow",
+  secondary: "bg-text text-bg px-shadow",
+  danger: "bg-danger text-text px-border",
+  "on-accent": "bg-bg text-text px-shadow",
+};
+
+export function Button({ variant = "primary", className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
   return (
-    <input
+    <button
+      type="button"
       {...props}
-      className="w-full max-w-md rounded border border-neutral-300 bg-transparent px-2 py-1 dark:border-neutral-700"
+      className={`min-h-11 px-4 font-pixel text-[10px] uppercase leading-none active:translate-x-1 active:translate-y-1 active:shadow-none disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTS[variant]} ${className}`}
     />
   );
 }
 
-export function Button({ variant = "primary", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" }) {
-  const base = "rounded px-3 py-1.5 text-sm font-medium disabled:opacity-50";
-  const styles =
-    variant === "primary"
-      ? "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
-      : "border border-neutral-300 dark:border-neutral-700";
-  return <button type="button" {...props} className={`${base} ${styles}`} />;
+/** Pixel checkbox shown as [X] / [ ] (DESIGN §8); a real input underneath. */
+export function Checkbox({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: ReactNode }) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-center gap-3">
+      <input type="checkbox" {...props} className="peer sr-only" />
+      <span aria-hidden className="font-pixel text-[12px] text-accent peer-focus-visible:outline-4 peer-focus-visible:outline-accent">
+        {props.checked ? "[X]" : "[ ]"}
+      </span>
+      <span>{label}</span>
+    </label>
+  );
 }
 
-export function Status({ tone, children }: { tone: "ok" | "error" | "neutral"; children: ReactNode }) {
-  const color = tone === "ok" ? "text-green-700 dark:text-green-400" : tone === "error" ? "text-red-700 dark:text-red-400" : "text-neutral-600";
+export function Status({ tone, children }: { tone: "ok" | "error" | "neutral" | "accent"; children: ReactNode }) {
+  const color = { ok: "text-ok", error: "text-danger-text", neutral: "text-text-dim", accent: "text-accent" }[tone];
   return (
-    <span role="status" className={`text-sm ${color}`}>
+    <span role="status" className={color}>
       {children}
     </span>
   );
+}
+
+/** Status word in the pixel font (DESIGN §7). */
+export function StatusWord({ word, tone }: { word: string; tone: "ok" | "error" | "neutral" | "accent" }) {
+  const color = { ok: "text-ok", error: "text-danger-text", neutral: "text-text-dim", accent: "text-accent" }[tone];
+  return <span className={`px-label ${color}`}>{word}</span>;
 }

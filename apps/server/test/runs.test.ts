@@ -20,9 +20,11 @@ describe("projects + runs (server ↔ runner contract, no Docker)", () => {
   beforeEach(async () => {
     h = await createHarness();
     h.ctx.secrets.update({ anthropicApiKey: "sk-ant-test-key-000000" });
+    h.brain.scripts.push(async () => "Noted.");
     const res = await h.app.inject({ method: "POST", url: "/api/projects", payload: { name: "Todo App", idea: "A todo list" } });
     expect(res.statusCode).toBe(201);
     project = res.json<Project>();
+    await h.ctx.orchestrator.idle(project.id);
     dir = h.ctx.projects.dirOf(project);
     published = [];
     h.ctx.events.subscribe((e) => published.push(e));
@@ -65,7 +67,7 @@ describe("projects + runs (server ↔ runner contract, no Docker)", () => {
     const after = (await h.app.inject({ method: "GET", url: `/api/runs/${run.id}/events?after=2` })).json<RunEvent[]>();
     expect(after.map((e) => e.seq)).toEqual([3, 4]);
 
-    expect(published.map((e) => e.type)).toEqual([
+    expect(published.filter((e) => e.type.startsWith("run.") || e.type === "files.changed").map((e) => e.type)).toEqual([
       "run.started",
       ...Array(5).fill("run.event"),
       "run.finished",
@@ -143,7 +145,9 @@ describe("projects + runs (server ↔ runner contract, no Docker)", () => {
     expect((await h.app.inject({ method: "GET", url: `/api/projects/${project.id}` })).statusCode).toBe(404);
 
     // a new project with the same name must not reuse the kept folder
+    h.brain.scripts.push(async () => "Noted.");
     const again = (await h.app.inject({ method: "POST", url: "/api/projects", payload: { name: "Todo App", idea: "x" } })).json<Project>();
+    await h.ctx.orchestrator.idle(again.id);
     expect(again.slug).toBe("todo-app-2");
     await h.app.inject({ method: "DELETE", url: `/api/projects/${again.id}?purge=true` });
     expect(existsSync(h.ctx.projects.dirOf(again))).toBe(false);

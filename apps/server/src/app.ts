@@ -36,10 +36,26 @@ export async function buildApp(ctx: AppContext, opts: BuildAppOptions = {}): Pro
 
   // Exactly one not-found handler: JSON 404 for the API, index.html for client-side routes.
   const serveWeb = opts.serveWeb === true && existsSync(ctx.config.webDist);
-  if (serveWeb) await app.register(fastifyStatic, { root: ctx.config.webDist, wildcard: false });
+  if (serveWeb) {
+    await app.register(fastifyStatic, {
+      root: ctx.config.webDist,
+      // Resolve files per request (not a snapshot at startup), so a rebuilt UI is served at once.
+      wildcard: true,
+      cacheControl: false,
+      // index.html must always be revalidated: after a rebuild it points at new hashed assets,
+      // and a cached copy would reference files that no longer exist (blank page).
+      setHeaders: (res, path) => {
+        res.header("cache-control", path.includes("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");
+      },
+    });
+  }
   app.setNotFoundHandler((req, reply) => {
-    const isSpaRoute = serveWeb && req.method === "GET" && !req.url.startsWith("/api/") && req.url !== "/ws";
-    return isSpaRoute ? reply.sendFile("index.html") : sendNotFound(req, reply);
+    // Client-side routes get index.html; anything that looks like a file (e.g. a stale
+    // /assets/*.js) gets a real 404, never HTML a browser would try to run as a script.
+    const path = req.url.split("?")[0] ?? "";
+    const looksLikeFile = /\.[a-z0-9]+$/i.test(path);
+    const isSpaRoute = serveWeb && req.method === "GET" && !path.startsWith("/api/") && path !== "/ws" && !looksLikeFile;
+    return isSpaRoute ? reply.header("cache-control", "no-cache").sendFile("index.html") : sendNotFound(req, reply);
   });
 
   return app;

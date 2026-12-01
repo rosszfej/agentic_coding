@@ -3,7 +3,13 @@ import { z } from "zod";
 /**
  * WebSocket protocol (SPEC §9.2).
  * Server → client messages are `ServerEvent`; client → server are `ClientMessage`.
- * Payloads are typed loosely here and tightened as the milestones that emit them land.
+ * Payloads (see the M3 payload types below; the rest are tightened as their milestones land):
+ *   chat.delta          { turnId, text }            streamed assistant text
+ *   chat.message        ChatMessage                 persisted message (user / assistant / system)
+ *   run.started/finished Run;  run.event { runId, seq, type, payload, ts }
+ *   approval.requested/resolved  Approval
+ *   phase.changed       Project
+ *   orchestrator.status ProjectLiveStatus
  */
 export const SERVER_EVENT_TYPES = [
   "chat.delta",
@@ -18,6 +24,7 @@ export const SERVER_EVENT_TYPES = [
   "files.changed",
   "test.report",
   "container.status",
+  "orchestrator.status",
   "error",
 ] as const;
 export const ServerEventType = z.enum(SERVER_EVENT_TYPES);
@@ -47,3 +54,6 @@ export const RunnerLine = z.object({
   payload: z.unknown(),
 });
 export type RunnerLine = z.infer<typeof RunnerLine>;
+
+export const ChatDelta = z.object({ turnId: z.string(), text: z.string() });
+export type ChatDelta = z.infer<typeof ChatDelta>;

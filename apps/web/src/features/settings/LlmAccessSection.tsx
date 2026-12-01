@@ -29,7 +29,7 @@ export function LlmAccessSection({ data }: { data: SettingsResponse }) {
       <fieldset className="flex gap-6">
         <legend className="sr-only">Active mode</legend>
         {MODES.map((m) => (
-          <label key={m.mode} className="flex items-center gap-2 text-sm">
+          <label key={m.mode} className="flex min-h-11 items-center gap-2">
             <input
               type="radio"
               name="llmMode"
@@ -73,7 +73,7 @@ function CredentialRow(props: {
     update.mutate({ secrets: { [props.secret]: next } }, { onSuccess: () => setValue("") });
 
   return (
-    <div className="border-t border-neutral-200 pt-3 dark:border-neutral-800">
+    <div className="border-t-4 border-void pt-3">
       <Field
         label={`${props.label}${props.active ? " (active)" : ""}`}
         hint={

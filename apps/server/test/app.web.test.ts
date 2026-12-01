@@ -21,6 +21,19 @@ describe("production mode (serving the web UI)", () => {
     const res = await h.app.inject({ method: "GET", url: "/settings" });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('<div id=root>');
+    expect(res.headers["cache-control"]).toBe("no-cache");
+  });
+
+  it("returns 404 (not index.html) for a missing asset", async () => {
+    const res = await h.app.inject({ method: "GET", url: "/assets/index-stale123.js" });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("serves files added after startup (rebuilt UI)", async () => {
+    writeFileSync(join(webDist, "late.js"), "console.log(1)");
+    const res = await h.app.inject({ method: "GET", url: "/late.js" });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toContain("javascript");
   });
 
   it("still returns JSON 404 for unknown API routes", async () => {

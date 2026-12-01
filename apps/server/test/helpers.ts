@@ -2,13 +2,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import type { Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { FastifyInstance } from "fastify";
 import { pino } from "pino";
 import { CliGit } from "@ac2/runner/git";
 import { executeRun } from "@ac2/runner/run";
 import { RunRequest, type DockerStatusResponse, type LlmMode, type TestConnectionResponse } from "@ac2/shared";
 import { AgentSettingsService } from "../src/agents/agentSettingsService.js";
+import { GateManager } from "../src/approvals/gateManager.js";
+import { MessageService } from "../src/chat/messageService.js";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import type { AppContext } from "../src/context.js";
@@ -16,7 +18,10 @@ import { openDatabase } from "../src/db/client.js";
 import type { DockerService } from "../src/docker/dockerService.js";
 import type { ContainerInfo, ExecHandle, WorkspaceRuntime, WorkspaceTarget } from "../src/docker/workspaceRuntime.js";
 import { EventBus } from "../src/events/eventBus.js";
+import { ProjectFiles } from "../src/files/projectFiles.js";
 import type { ConnectionTester } from "../src/llm/connectionTester.js";
+import { createAc2Tools } from "../src/orchestrator/ac2Tools.js";
+import { OrchestratorHost } from "../src/orchestrator/orchestratorHost.js";
 import { ProjectService } from "../src/projects/projectService.js";
 import { RunService } from "../src/runs/runService.js";
 import { SecretStore } from "../src/secrets/secretStore.js";
@@ -129,11 +134,64 @@ export class InProcessRuntime implements WorkspaceRuntime {
   }
 }
 
+/**
+ * One scripted orchestrator turn. `callTool` runs the real ac2 tool handlers (same code the MCP
+ * server wraps); the returned string is streamed as deltas and sent as the assistant message.
+ */
+export type OrchestratorScript = (ctx: {
+  prompt: string;
+  options: Options;
+  callTool: (name: string, args?: Record<string, unknown>) => Promise<any>;
+  signal: AbortSignal;
+}) => Promise<string>;
+
+export class FakeOrchestratorBrain {
+  scripts: OrchestratorScript[] = [];
+  calls: { prompt: string; options: Options }[] = [];
+  /** Optional per-turn failure injection: throw before emitting anything. */
+  failNextWith: Error | null = null;
+
+  constructor(private readonly toolDeps: () => Parameters<typeof createAc2Tools>[1]) {}
+
+  query = (({ prompt, options }: { prompt: string; options: Options }) => {
+    this.calls.push({ prompt, options });
+    const projectId = /sessions\/([^/]+)$/.exec(options.cwd ?? "")![1]!;
+    const fail = this.failNextWith;
+    this.failNextWith = null;
+    const script = fail ? undefined : this.scripts.shift();
+    const tools = createAc2Tools(projectId, this.toolDeps());
+    const signal = options.abortController!.signal;
+    async function* gen(): AsyncGenerator<SDKMessage> {
+      if (fail) throw fail;
+      if (!script) throw new Error("no orchestrator script left");
+      yield { type: "system", subtype: "init", session_id: options.resume ?? `session-${projectId}` } as unknown as SDKMessage;
+      const text = await script({
+        prompt,
+        options,
+        signal,
+        callTool: async (name, args = {}) => {
+          const t = tools.find((x) => x.name === name);
+          if (!t) throw new Error(`unknown tool ${name}`);
+          return t.handler(args as never);
+        },
+      });
+      if (signal.aborted) throw new Error("aborted");
+      for (const chunk of text.match(/.{1,8}/gs) ?? []) {
+        yield { type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: chunk } } } as unknown as SDKMessage;
+      }
+      yield { type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "text", text }] } } as unknown as SDKMessage;
+      yield { type: "result", subtype: "success", is_error: false, result: text } as unknown as SDKMessage;
+    }
+    return gen() as unknown as Query;
+  }) as never;
+}
+
 export interface TestHarness {
   app: FastifyInstance;
   ctx: AppContext;
   tester: FakeConnectionTester;
   runtime: InProcessRuntime;
+  brain: FakeOrchestratorBrain;
   dataDir: string;
   close(): Promise<void>;
 }
@@ -155,6 +213,16 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
   const agents = new AgentSettingsService(db);
   const skills = new SkillResolver(db);
   const runs = new RunService({ db, projects, agents, skills, settings, secrets, runtime, events, log, killGraceMs: 50 });
+  const messages = new MessageService(db, events);
+  const gates = new GateManager(db, projects, events);
+  const files = new ProjectFiles();
+  const toolDeps = { projects, runs, gates, settings, files, events };
+  const brain = new FakeOrchestratorBrain(() => toolDeps);
+  const orchestrator = new OrchestratorHost({
+    config, log, projects, messages, gates, runs, skills, agents, settings, secrets, events, toolDeps,
+    query: brain.query,
+    baseEnv: {},
+  });
 
   const ctx: AppContext = {
     config,
@@ -169,6 +237,10 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
     skills,
     projects,
     runs,
+    messages,
+    gates,
+    files,
+    orchestrator,
     events,
   };
   const app = await buildApp(ctx, { serveWeb: opts.webDist !== undefined });
@@ -177,6 +249,7 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
     ctx,
     tester,
     runtime,
+    brain,
     dataDir,
     close: async () => {
       await app.close();
