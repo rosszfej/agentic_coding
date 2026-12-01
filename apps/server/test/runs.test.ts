@@ -136,18 +136,18 @@ describe("projects + runs (server ↔ runner contract, no Docker)", () => {
       { id: "TC-002", title: "TC-002 filters", file: "tests/e2e/f.spec.ts", level: "e2e", status: "failed" },
     ];
     const results = (passed: number) => ({ passed, failed: 1, skipped: 0, bugs: [] });
-    const testerReport = (passed: number) =>
+    const testerReport = (passed: number, reportTests?: readonly unknown[]) =>
       "Done.\n```ac2-report\n" +
-      JSON.stringify({ status: "done", summary: "Run 1", artifacts: ["docs/reports/test-run-1.json"], results: results(passed) }) +
+      JSON.stringify({ status: "done", summary: "Run 1", artifacts: ["docs/reports/test-run-1.json"], results: { ...results(passed), ...(reportTests ? { tests: [...reportTests] } : {}) } }) +
       "\n```";
-    for (const [passed, expected] of [[1, 2], [5, undefined]] as const) {
+    for (const [passed, expected, reportTests] of [[1, 2, undefined], [1, 2, []], [5, undefined, undefined]] as const) {
       h.runtime.scripts.push(async ({ cwd }) => {
         mkdirSync(join(cwd, "docs/reports"), { recursive: true });
         writeFileSync(join(cwd, "docs/reports/test-run-1.json"), JSON.stringify({ ...results(1), tests }));
-        return testerReport(passed);
+        return testerReport(passed, reportTests);
       });
       const { run } = await h.ctx.runs.run(project.id, { agent: "tester", kind: "verify", task: "x" });
-      expect(run.report?.results?.tests?.length).toBe(expected);
+      expect(run.report?.results?.tests?.length || undefined).toBe(expected);
     }
   });
 

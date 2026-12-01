@@ -221,12 +221,13 @@ export class RunService {
   }
 
   /**
-   * A tester may write the per-test list only into docs/reports/test-run-<n>.json and leave it
-   * out of its ac2-report. Take it from the file then, if the counts agree.
+   * The tester writes the per-test list into docs/reports/test-run-<n>.json and may leave it out
+   * of its ac2-report (a list of hundreds of entries makes the report fragile). Take it from the
+   * file then, if the counts agree.
    */
   private async withTestList(dir: string, report: Report): Promise<Report> {
     const results = report.results;
-    if (!results || results.tests) return report;
+    if (!results || results.tests?.length) return report; // [] counts as missing too
     const path = report.artifacts.filter((a) => /^docs\/reports\/test-run-\d+\.json$/.test(a)).at(-1);
     if (!path) return report;
     try {

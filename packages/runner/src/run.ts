@@ -38,16 +38,25 @@ export async function executeRun(req: RunRequest, deps: RunnerDeps): Promise<Run
 
   emit("runner.started", { agent: req.agent, kind: req.kind, model: req.model });
 
+  const tools = req.librarySkills.length && !req.allowedTools.includes("Skill") ? [...req.allowedTools, "Skill"] : req.allowedTools;
   const baseOptions: Options = {
     cwd: req.cwd,
     model: req.model,
     systemPrompt: { type: "preset", preset: "claude_code", append: req.roleSkill.body },
     settingSources: ["project"],
     skills: req.librarySkills,
-    tools: req.allowedTools,
-    allowedTools: req.allowedTools,
-    // Tools outside allowedTools are refused and nothing ever prompts; the hook enforces paths.
-    permissionMode: "dontAsk",
+    // Skill must be available for the attached library skills to be loadable at all.
+    tools: tools,
+    allowedTools: tools,
+    // Not "dontAsk": Claude Code still asks about some Bash commands even when Bash is allowed
+    // (e.g. a server sent to the background), and dontAsk turns that into a denial the agent
+    // cannot get past. Instead nothing prompts: canUseTool approves exactly the agent's tools.
+    // The PreToolUse hook runs first and its deny always wins (write policy, Bash deny list).
+    permissionMode: "default",
+    canUseTool: async (name, input) =>
+      tools.includes(name)
+        ? { behavior: "allow", updatedInput: input }
+        : { behavior: "deny", message: `${name} is not one of this agent's tools` },
     hooks: { PreToolUse: [{ hooks: [createToolGuard(policy, emit)], onFailure: "block" }] },
     abortController,
     // RUN_MARKER is inherited by every process the agent starts (see processes.ts).

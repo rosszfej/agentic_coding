@@ -256,6 +256,31 @@ describe("executeRun", () => {
     expect(events.find((e) => e.type === "cleanup")?.payload).toEqual({ processes: [{ pid: 42, command: "vite preview --port 4300" }] });
   });
 
+  it("approves exactly the agent's tools (plus Skill for library skills) without prompting", async () => {
+    let options: Options | undefined;
+    const capture = (({ options: o }: { options: Options }) => {
+      options = o;
+      return (async function* () {
+        yield { type: "result", subtype: "success", is_error: false, result: reportText(), session_id: "s" } as unknown as SDKMessage;
+      })() as unknown as Query;
+    }) as unknown as RunnerDeps["query"];
+    await executeRun(
+      RunRequest.parse({
+        runId: "r", agent: "tester", kind: "verify", task: "t",
+        roleSkill: { name: "tester", versionId: "v", body: "b" }, librarySkills: ["node-ts-stack"], model: "m", maxTurns: 5,
+        allowedTools: ["Read", "Bash"], writePolicy: { allow: ["docs/reports/**"], deny: [] }, cwd,
+      }),
+      { query: capture, git: new CliGit(cwd), emit: () => undefined, signal: new AbortController().signal, env: {}, stopLeftovers: async () => [] },
+    );
+    expect(options!.tools).toEqual(["Read", "Bash", "Skill"]);
+    expect(options!.permissionMode).toBe("default");
+    const can = options!.canUseTool!;
+    const ctx = { signal: new AbortController().signal } as never;
+    // e.g. a background server: Claude Code asks, the runner approves (the hook already ran)
+    expect(await can("Bash", { command: "(pnpm start &) ; sleep 3" }, ctx)).toMatchObject({ behavior: "allow" });
+    expect(await can("WebFetch", { url: "https://x" }, ctx)).toMatchObject({ behavior: "deny" });
+  });
+
   it("returns no commit when nothing changed", async () => {
     const result = await run([async () => report()], "specifier");
     expect(result.commitSha).toBeNull();
