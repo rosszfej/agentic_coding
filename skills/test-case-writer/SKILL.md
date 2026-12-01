@@ -44,9 +44,15 @@ Then ...
 ```
 
 ## Rules
-- **Every AC is covered by at least one TC.** Add negative/edge cases (empty input, limits, invalid data, persistence after reload) where the AC implies them.
+- **Every AC is covered by at least one TC.** One TC per AC is the default. Add a negative or edge case (empty input, a limit, invalid data, persistence after reload) only when the AC itself names or clearly implies that behaviour and the first TC would not catch a bug in it.
+- **Write the fewest tests that prove the spec.** The size of the suite follows the size of the spec, not the number of inputs you can think of. Every test is run and read again on each coder and tester iteration, so a redundant test costs time on every round and proves nothing new.
+  - Two tests that would fail for the same bug are one test. Keep the one closest to what the user sees and delete the other.
+  - The same behaviour with different values is one TC: use a single `test.each` table (or one test with a few representative values) under one TC id. Pick values at the boundaries (for example 0, 59 → 60 seconds, the maximum); do not enumerate the range.
+  - Prove a behaviour at one level only. If an e2e test already shows it, do not repeat it as a unit test, and the other way round.
+  - Do not test what the spec does not promise, and do not test the language, the framework or a library (that `setInterval` fires, that React re-renders, that a number formats).
+  - As a guide, a small app (a timer, a counter, a todo list) ends up with about 10–25 TCs, and the average stays under 2 TCs per AC. Write the coverage matrix in `docs/TEST_PLAN.md` first; if it is above that, merge and delete TCs before you write any test code. If you keep more, say why in the report summary.
 - Choose the lowest level that proves the AC: pure logic → unit; API → integration (Fastify `inject`); user-visible flow → e2e. Each user flow in spec section 4 gets at least one e2e test.
-- Test names start with the TC id: `test('TC-001 adds a todo', ...)`. Put the AC id in a comment.
+- Test names start with the TC id: `test('TC-001 adds a todo', ...)`. Put the AC id in a comment. Rows of a `test.each` table share the TC id (`test.each(rows)('TC-004 formats %s as %s', ...)`) and count as one case in `tests.cases`.
 - Target UI elements only by the `data-testid` values defined in the spec. If the spec lacks one you need, return `blocked` with a question rather than inventing selectors the coder cannot know.
 - Import application code only from the module paths stated in the spec or the stack conventions (e.g. `src/lib/...`). If a path is necessary but not specified, document it in the TEST_PLAN under "Required module interfaces" with the exact exported names and signatures, so the coder can create them. Keep these interfaces minimal: only what a test needs to call.
 - Test what the spec promises, not how the code might do it: assert on returned values, API responses and what the user sees. Do not mock the application's own modules, do not assert on internal calls, and do not use snapshot tests.
@@ -58,5 +64,5 @@ Then ...
 
 ## Report
 ```ac2-report
-{"status":"done","summary":"Test plan for spec v1: 27 test cases (14 unit, 5 integration, 8 e2e), all red as expected","artifacts":["docs/TEST_PLAN.md","tests/unit/todo.test.ts","tests/e2e/todo.spec.ts"],"tests":{"cases":27,"files":["tests/unit/todo.test.ts","tests/e2e/todo.spec.ts"],"red":true},"next":"coder build"}
+{"status":"done","summary":"Test plan for spec v1: 14 test cases for 11 ACs (6 unit, 3 integration, 5 e2e), all red as expected","artifacts":["docs/TEST_PLAN.md","tests/unit/todo.test.ts","tests/e2e/todo.spec.ts"],"tests":{"cases":14,"files":["tests/unit/todo.test.ts","tests/e2e/todo.spec.ts"],"red":true},"next":"coder build"}
 ```
