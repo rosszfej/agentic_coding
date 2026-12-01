@@ -41,8 +41,8 @@ index.html       (Vite entry, if UI)
 ```json
 {
   "dev": "...",               // Vite (and Fastify via concurrently, if backend) on port 5173
-  "build": "...",             // tsc -b && vite build (+ server build)
-  "start": "...",             // serve the production build on PORT (default 3000)
+  "build": "...",             // tsc -p tsconfig.build.json && vite build (+ server build); src/ only
+  "start": "...",             // serve the production build on PORT (default 3000), e.g. "vite preview --host --port ${PORT:-3000} --strictPort"
   "test": "vitest run",
   "test:e2e": "playwright test",
   "lint": "eslint .",
@@ -50,6 +50,8 @@ index.html       (Vite entry, if UI)
 }
 ```
 - Native dependencies need their install scripts, which pnpm blocks by default. Allow them in `package.json`: `"pnpm": { "onlyBuiltDependencies": ["better-sqlite3", "esbuild"] }` (list only the ones the project uses).
+- `build` compiles `src/` only (a `tsconfig.build.json` without `tests/`); `typecheck` covers `src/` and `tests/`. Otherwise tests written before the code (missing modules) break the build, and with it the e2e web server.
+- `start` honours `PORT`: e2e runs the build on port 4300 (below), the user's preview on 3000.
 - `vitest.config.ts`: `environment: "node"` by default; component tests may use `jsdom` per file. `include: ["tests/unit/**/*.test.ts"]` so Vitest does not pick up the Playwright specs.
 
 ## Servers run inside a container
@@ -63,18 +65,18 @@ The app runs in a Docker container and is reached through published ports, so se
 export default defineConfig({
   testDir: "tests/e2e",
   workers: 1,                       // one server, one database: tests run one after another
-  use: { baseURL: "http://localhost:3000", trace: "retain-on-failure", screenshot: "only-on-failure" },
+  use: { baseURL: "http://localhost:4300", trace: "retain-on-failure", screenshot: "only-on-failure" },
   webServer: {
     command: "pnpm build && pnpm start",
-    url: "http://localhost:3000",
+    url: "http://localhost:4300",
     reuseExistingServer: false,     // never test a leftover server from an older build
-    env: { AC2_E2E: "1", DB_PATH: "/tmp/e2e.sqlite" },
+    env: { PORT: "4300", AC2_E2E: "1", DB_PATH: "/tmp/e2e.sqlite" },
   },
 });
 ```
 - Fresh state per test, UI-only apps: nothing to do, every Playwright test gets a new browser context with empty `localStorage`.
 - Fresh state per test, apps with a backend: the server registers `POST /api/__test/reset` **only when `AC2_E2E=1`**; it empties all tables. E2E specs call it in `beforeEach` (`await request.post("/api/__test/reset")`). The route must not exist in a normal start.
-- If port 3000 is already in use, Playwright fails instead of reusing the server; stop the leftover process and rerun.
+- If port 4300 is already in use, Playwright fails instead of reusing the server; stop the leftover process on 4300 and rerun.
 
 ## Conventions
 - Every interactive element mentioned in the spec gets the exact `data-testid` from the spec.
@@ -88,5 +90,6 @@ export default defineConfig({
 ## Commands inside the workspace container
 - Install: `pnpm install`
 - Playwright browsers are preinstalled in the image; do **not** run `playwright install`. Pin `@playwright/test` to exactly the version in `$AC2_PLAYWRIGHT_VERSION` (e.g. `pnpm add -D @playwright/test@$AC2_PLAYWRIGHT_VERSION`) so it matches the installed Chromium.
-- Ports 5173 (dev) and 3000 (start) are published for the user's preview.
-- Stop every server you start before your run ends; a process left on port 3000 or 5173 breaks the next agent's run.
+- **Ports 5173 (dev) and 3000 (start) belong to the user's preview.** Never start your own server on them and never stop a process listening on them, even if it looks like a leftover.
+- Agents use port **4300** for e2e (the Playwright config above) and any free port from 4301 for other servers you need (e.g. an exploratory run: `PORT=4301 pnpm start`).
+- Stop every server you start before your run ends. ac2 also stops whatever your run left running when it ends, but a server you forget blocks your own later commands.

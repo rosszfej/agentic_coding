@@ -37,7 +37,10 @@ export interface RunBudget {
 export type DelegateResult =
   | { status: "limit_reached"; fixRounds: { used: number; max: number }; message: string }
   | { status: "limit_reached"; runsPerMessage: number; message: string }
-  | { runId: string; runStatus: string; commitSha: string | null; report: Report };
+  | { runId: string; runStatus: string; commitSha: string | null; report: Report; tellUser: string };
+
+/** The user only sees run cards otherwise; a sentence from the orchestrator keeps them in the loop. */
+const TELL_USER = "Before your next tool call, tell the user in one or two sentences what this agent did and what happens next.";
 
 /**
  * The orchestrator's only way to affect the world (SPEC §4.2). All limits are enforced here,
@@ -67,7 +70,7 @@ export function createAc2Tools(
     }
     const { run, report } = await d.runs.run(projectId, input);
     if (report.results) d.events.publish("test.report", projectId, { runId: run.id, results: report.results });
-    return { runId: run.id, runStatus: run.status, commitSha: run.commitSha, report };
+    return { runId: run.id, runStatus: run.status, commitSha: run.commitSha, report, tellUser: TELL_USER };
   };
 
   const delegateShape = DelegateInput.shape;

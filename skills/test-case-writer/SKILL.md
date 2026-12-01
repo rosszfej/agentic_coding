@@ -60,6 +60,7 @@ Then ...
 - Playwright: use web-first assertions that wait (`await expect(locator).toBeVisible()`, `toHaveText`, `toHaveCount`), never `expect(await locator.isVisible()).toBe(true)`. Never use `waitForTimeout` or other fixed sleeps.
 - On `update`: change only the tests of ACs that changed. Delete the tests and TEST_PLAN entries of removed ACs. Never renumber TC ids.
 - The tests are expected to fail ("red") because the feature code does not exist yet. Prove it: run `pnpm test` and `pnpm test:e2e` and check that every new test fails because of the missing implementation (missing module, missing element, wrong result), **not** because of a syntax, import-path or config error in the test. A new test that already passes is wrong or tests nothing: fix it. Set `tests.red` to `true` only if you saw this.
+- Keep the red check fast. Every missing element makes a test wait for its full timeout, so run the e2e suite **once**, with a short timeout: `pnpm test:e2e --timeout=5000 --reporter=line`. After fixing a test, rerun only that test (`pnpm test:e2e --timeout=5000 -g "TC-012"`), never the whole suite again. Use the project's own `playwright.config.ts`; if its web server cannot start, that is a scaffold problem to report in `next`, not a reason to write your own config.
 - Write only: `docs/TEST_PLAN.md`, `tests/**`, `vitest.config.ts`, `playwright.config.ts`. If `package.json` lacks a script or dev dependency you need, list it in the report `next` field for the coder.
 
 ## Report

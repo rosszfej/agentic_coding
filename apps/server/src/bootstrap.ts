@@ -50,6 +50,7 @@ export function bootstrap(config: Config, log: FastifyBaseLogger = pino({ level:
   const docker = createDockerClient(config);
   const builder = new WorkspaceImageBuilder(docker, config.repoRoot, log);
   const tokens = new RunTokenRegistry();
+  const files = new ProjectFiles();
   const containerAuth = new ContainerAuth(config.proxy.keyPath);
   const runtime = new DockerWorkspaceRuntime(
     docker,
@@ -67,7 +68,7 @@ export function bootstrap(config: Config, log: FastifyBaseLogger = pino({ level:
     return { global: s.maxConcurrentRuns, perProject: s.maxParallelAgents };
   });
   const runs = new RunService({
-    db, projects, agents, skills, settings, secrets, runtime, events, log, tokens, queue,
+    db, projects, agents, skills, settings, secrets, runtime, events, log, tokens, queue, files,
     proxyBaseUrl: `http://${config.proxy.containerHost}:${config.proxy.port}`,
   });
   const proxy = new Ac2Proxy({
@@ -76,7 +77,6 @@ export function bootstrap(config: Config, log: FastifyBaseLogger = pino({ level:
   });
   const messages = new MessageService(db, events);
   const gates = new GateManager(db, projects, events);
-  const files = new ProjectFiles();
   const orchestrator = new OrchestratorHost({
     config, log, projects, messages, gates, runs, skills, agents, settings, secrets, events,
     toolDeps: { projects, runs, gates, settings, files, events },

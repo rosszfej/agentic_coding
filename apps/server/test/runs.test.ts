@@ -130,6 +130,27 @@ describe("projects + runs (server ↔ runner contract, no Docker)", () => {
     expect(types).toContain("policy.reverted");
   });
 
+  it("completes a tester report with the per-test list from its JSON file (only if the counts agree)", async () => {
+    const tests = [
+      { id: "TC-001", title: "TC-001 adds", file: "tests/unit/a.test.ts", level: "unit", status: "passed" },
+      { id: "TC-002", title: "TC-002 filters", file: "tests/e2e/f.spec.ts", level: "e2e", status: "failed" },
+    ];
+    const results = (passed: number) => ({ passed, failed: 1, skipped: 0, bugs: [] });
+    const testerReport = (passed: number) =>
+      "Done.\n```ac2-report\n" +
+      JSON.stringify({ status: "done", summary: "Run 1", artifacts: ["docs/reports/test-run-1.json"], results: results(passed) }) +
+      "\n```";
+    for (const [passed, expected] of [[1, 2], [5, undefined]] as const) {
+      h.runtime.scripts.push(async ({ cwd }) => {
+        mkdirSync(join(cwd, "docs/reports"), { recursive: true });
+        writeFileSync(join(cwd, "docs/reports/test-run-1.json"), JSON.stringify({ ...results(1), tests }));
+        return testerReport(passed);
+      });
+      const { run } = await h.ctx.runs.run(project.id, { agent: "tester", kind: "verify", task: "x" });
+      expect(run.report?.results?.tests?.length).toBe(expected);
+    }
+  });
+
   it("fails fast without contacting the runtime when no credential is configured", async () => {
     h.ctx.secrets.update({ anthropicApiKey: null });
     const { run, report } = await h.ctx.runs.run(project.id, { agent: "coder", kind: "build", task: "x" });

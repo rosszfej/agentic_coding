@@ -19,7 +19,8 @@ export class PreviewService {
     if (hasDev.exitCode !== 0) throw new HttpError(409, "no_dev_script", "The project has no package.json with a `dev` script yet");
     if (!(await this.isRunning(target))) {
       await this.runtime.execDetached(target, [
-        "setsid", "sh", "-c", `echo $$ > ${PID_FILE}; exec pnpm dev > ${LOG_FILE} 2>&1`,
+        // AC2_PREVIEW marks the user's preview; agents are told never to stop it (node-ts-stack).
+        "setsid", "env", "AC2_PREVIEW=1", "sh", "-c", `echo $$ > ${PID_FILE}; exec pnpm dev > ${LOG_FILE} 2>&1`,
       ]);
     }
     return this.status(target);

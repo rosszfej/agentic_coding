@@ -3,6 +3,7 @@ import type { Report, RunRequest, RunResult } from "@ac2/shared";
 import type { Emit } from "./emit.js";
 import type { Git } from "./git.js";
 import { buildPrompt, buildReportRetryPrompt } from "./prompt.js";
+import { RUN_MARKER, stopRunProcesses, type LeftoverProcess } from "./processes.js";
 import { extractReport, failedReport } from "./report.js";
 import { createToolGuard } from "./toolGuard.js";
 import { WritePolicyChecker } from "./writePolicy.js";
@@ -14,6 +15,8 @@ export interface RunnerDeps {
   /** Aborted on SIGTERM (user Stop / server timeout). */
   signal: AbortSignal;
   env?: Record<string, string | undefined>;
+  /** Stops processes the run left running; defaults to the /proc-based implementation. */
+  stopLeftovers?: (runId: string) => Promise<LeftoverProcess[]>;
 }
 
 interface TurnOutcome {
@@ -47,7 +50,8 @@ export async function executeRun(req: RunRequest, deps: RunnerDeps): Promise<Run
     permissionMode: "dontAsk",
     hooks: { PreToolUse: [{ hooks: [createToolGuard(policy, emit)], onFailure: "block" }] },
     abortController,
-    env: { ...(deps.env ?? process.env), CLAUDE_AGENT_SDK_CLIENT_APP: "ac2-runner/0.1.0" },
+    // RUN_MARKER is inherited by every process the agent starts (see processes.ts).
+    env: { ...(deps.env ?? process.env), CLAUDE_AGENT_SDK_CLIENT_APP: "ac2-runner/0.1.0", [RUN_MARKER]: req.runId },
   };
 
   const runTurn = async (prompt: string, options: Options): Promise<TurnOutcome> => {
@@ -95,6 +99,10 @@ export async function executeRun(req: RunRequest, deps: RunnerDeps): Promise<Run
       report = failedReport(first.error ?? "invalid report");
     }
   }
+
+  // Servers the agent forgot to stop would block ports for the next agent.
+  const leftovers = await (deps.stopLeftovers ?? stopRunProcesses)(req.runId).catch(() => []);
+  if (leftovers.length) emit("cleanup", { processes: leftovers });
 
   const { commitSha, violations } = await finalize(req, report, policy, deps);
   if (violations.length) report = { ...report, policyViolations: violations };

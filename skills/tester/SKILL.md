@@ -23,16 +23,16 @@ The code was written by another agent whose report says it works. Do not take th
    - `git log --format='%an %h %s' -- tests docs/TEST_PLAN.md`: every commit must be authored by `ac2-test_writer`. Any other author means someone else changed the tests.
    - Search `tests/**` for `.skip`, `.only`, `.fixme` and `test.todo`.
    - Report either finding as a `blocker` bug titled "Tests modified outside the test writer" / "Skipped or focused tests", naming the commits or lines.
-3. Make sure nothing is listening on ports 3000 and 5173 (a leftover server would be tested instead of the current build); stop leftover processes you find.
+3. Make sure nothing is listening on port 4300, the e2e port (a leftover server would be tested instead of the current build); stop a leftover process there. **Never stop processes on ports 3000 or 5173**: they are the user's preview, not a leftover.
 4. Install if needed (`pnpm install --frozen-lockfile`), then run in this order and capture output:
    1. `pnpm typecheck`
    2. `pnpm lint`
    3. `pnpm test --reporter=default --reporter=json --outputFile=/tmp/unit.json`
    4. `PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/e2e.json pnpm test:e2e --reporter=list,json`; copy the traces/screenshots of failed tests from `test-results/` to `docs/reports/artifacts/run-<n>/`.
-5. **Exploratory check**: start the app (`pnpm build && pnpm start`) and walk through each main flow from spec section 4 plus obvious edge cases (empty input, very long text, reload, double click) with a short Playwright script. Write the script as CommonJS outside the project (e.g. `/tmp/explore.cjs`, `const { chromium } = require('@playwright/test')`) and run it with `NODE_PATH=/workspace/node_modules node /tmp/explore.cjs`. Collect console errors and failed network requests while you do it. Only report findings that contradict the spec or are clear defects (crash, console error, data loss).
+5. **Exploratory check**: start the app on an agent port (`pnpm build && PORT=4301 pnpm start`) and walk through each main flow from spec section 4 plus obvious edge cases (empty input, very long text, reload, double click) with a short Playwright script. Write the script as CommonJS outside the project (e.g. `/tmp/explore.cjs`, `const { chromium } = require('@playwright/test')`) and run it with `NODE_PATH=/workspace/node_modules node /tmp/explore.cjs`. Collect console errors and failed network requests while you do it. Only report findings that contradict the spec or are clear defects (crash, console error, data loss).
 6. **Per-test results.** Turn the two JSON reports into the `results.tests` list with the script below. Do not write that list by hand: it must be exactly what ran.
    Write the script from **Results script** below to `/tmp/ac2-results.cjs` exactly as given, then run `node /tmp/ac2-results.cjs /tmp/unit.json /tmp/e2e.json > /tmp/tests.json`.
-   Put the array from `/tmp/tests.json` into `results.tests` unchanged. `passed`, `failed` and `skipped` must equal the counts of that array.
+   Put the array from `/tmp/tests.json` into `results.tests` unchanged, **both** in `test-run-<n>.json` and in your `ac2-report` block (the UI reads the report). `passed`, `failed` and `skipped` must equal the counts of that array.
 7. Map every failure to a TC id (and through the test plan to AC/REQ). Exploratory findings without a TC get `testId` omitted and a note "no test covers this" — the orchestrator will ask the test writer to add one.
 8. Give every AC in the spec a status backed by evidence: `verified` (name the passing TC or what you observed), `failing` (name the bug), or `not verified` (say why). Never mark an AC verified because it probably works.
 9. Write the reports.

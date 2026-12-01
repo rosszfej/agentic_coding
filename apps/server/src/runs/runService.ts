@@ -8,6 +8,7 @@ import {
   LIBRARY_SKILLS_DIR,
   RunnerLine,
   RunResult,
+  TestResults,
   type DelegateInput,
   type Report,
   type Run,
@@ -20,6 +21,7 @@ import type { Db } from "../db/client.js";
 import { runEvents, runs } from "../db/schema.js";
 import type { WorkspaceRuntime, WorkspaceTarget } from "../docker/workspaceRuntime.js";
 import type { EventBus } from "../events/eventBus.js";
+import type { ProjectFiles } from "../files/projectFiles.js";
 import { HttpError } from "../http/errors.js";
 import { CREDENTIAL_ENV, credentialFor } from "../llm/credentials.js";
 import type { RunTokenRegistry } from "../proxy/tokens.js";
@@ -75,6 +77,8 @@ export interface RunServiceDeps {
   proxyBaseUrl: string;
   /** Concurrency gate (SPEC §4.5). */
   queue: RunQueue;
+  /** Read-only project file access (to complete a tester report from its JSON file). */
+  files: ProjectFiles;
   /** Grace period between TERM and KILL when stopping a run. */
   killGraceMs?: number;
 }
@@ -199,7 +203,7 @@ export class RunService {
       report = { status: "failed", summary: active.stopReason, artifacts: result?.report.artifacts ?? [] };
     } else if (result) {
       status = result.report.status;
-      report = result.report;
+      report = await this.withTestList(target.dir, result.report);
     } else {
       status = "failed";
       report = { status: "failed", summary: failure ?? "unknown failure", artifacts: [] };
@@ -214,6 +218,26 @@ export class RunService {
     events.publish("run.finished", projectId, run);
     if (commitSha) events.publish("files.changed", projectId, { runId, commitSha });
     return { run, report };
+  }
+
+  /**
+   * A tester may write the per-test list only into docs/reports/test-run-<n>.json and leave it
+   * out of its ac2-report. Take it from the file then, if the counts agree.
+   */
+  private async withTestList(dir: string, report: Report): Promise<Report> {
+    const results = report.results;
+    if (!results || results.tests) return report;
+    const path = report.artifacts.filter((a) => /^docs\/reports\/test-run-\d+\.json$/.test(a)).at(-1);
+    if (!path) return report;
+    try {
+      const file = TestResults.safeParse(JSON.parse((await this.d.files.read(dir, path, 4 * 1024 * 1024)).content));
+      if (!file.success || !file.data.tests) return report;
+      const counted = (s: string) => file.data.tests!.filter((t) => t.status === s).length;
+      if (counted("passed") !== results.passed || counted("failed") !== results.failed || counted("skipped") !== results.skipped) return report;
+      return { ...report, results: { ...results, tests: file.data.tests } };
+    } catch {
+      return report;
+    }
   }
 
   /** User Stop or timeout: TERM the runner, KILL after a grace period. */

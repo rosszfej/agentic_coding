@@ -26,7 +26,7 @@ export function ActivityTab({ runs, agentFilter }: { runs: Run[]; agentFilter: S
 function Lane({ run }: { run: Run }) {
   const live = run.status === "running";
   const events = useRunEvents(run.id, run.status !== "queued");
-  const lines = useMemo(() => toActivityLines(events.data ?? []), [events.data]);
+  const lines = useMemo(() => toActivityLines(events.data ?? [], { live }), [events.data, live]);
   const { word, tone } = runStatusWord(run.status);
   const body = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -66,6 +66,7 @@ const KIND_CLASS: Record<ActivityLine["kind"], string> = {
   commit: "text-ok",
   info: "text-text-dim",
   error: "text-danger-text",
+  running: "text-accent",
 };
 
 function LineItem({ line, cursor }: { line: ActivityLine; cursor: boolean }) {

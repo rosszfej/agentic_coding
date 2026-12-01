@@ -34,8 +34,18 @@ export interface OrchestratorHostDeps {
   toolDeps: Ac2ToolDeps;
   /** Injectable for tests. */
   query?: typeof sdkQuery;
+  /** Injectable for tests: the quick, tool-less answer while a turn is running. */
+  quickQuery?: typeof sdkQuery;
   baseEnv?: NodeJS.ProcessEnv;
 }
+
+/** Fast and cheap: it only summarises the state it is given. */
+const QUICK_ANSWER_MODEL = "claude-haiku-5-5";
+const QUICK_ANSWER_PROMPT = `You answer the user of ac2 while the Orchestrator (the agent that builds their project) is busy with a long step and cannot read new messages yet.
+You cannot do anything: no tools, no changes. Use only the project state below; never invent progress.
+- A question: answer it briefly from the state (what is running, since when, what is done, what comes next).
+- A request, a change or a decision: say that the Orchestrator has the message and will handle it as soon as its current step finishes. Do not promise the outcome.
+Reply in the user's language, in 1–4 sentences.`;
 
 interface TurnContext {
   turnId: string;
@@ -71,11 +81,22 @@ export class OrchestratorHost {
       );
   }
 
-  /** User chat message: persisted, broadcast, queued; starts a turn if none is running. */
+  /**
+   * User chat message: persisted, broadcast, queued; starts a turn if none is running.
+   * During a running turn the orchestrator only sees it when the turn ends (a delegation can
+   * block for many minutes), so the user gets a quick, read-only answer right away.
+   */
   sendUserMessage(projectId: string, text: string): ChatMessage {
     this.d.projects.getRow(projectId);
     const msg = this.d.messages.add(projectId, "user", text);
-    this.enqueue(projectId, text);
+    const busy = this.state(projectId).busy;
+    this.enqueue(
+      projectId,
+      busy
+        ? `[ac2] While you were busy, the user wrote the message below. They already got a short status answer, so do not repeat the status; act on any request or decision in it.\n\n${text}`
+        : text,
+    );
+    if (busy) void this.quickAnswer(projectId, text);
     return msg;
   }
 
@@ -253,6 +274,54 @@ export class OrchestratorHost {
           turn.errorReported = true;
         }
         return;
+    }
+  }
+
+  /** A short answer from the project state, with no tools: it cannot change anything. */
+  private async quickAnswer(projectId: string, text: string): Promise<void> {
+    const { d } = this;
+    try {
+      const project = d.projects.getRow(projectId);
+      const state = buildProjectState(projectId, d);
+      const running = d.runs
+        .list(projectId)
+        .filter((r) => d.runs.isActive(r.id))
+        .map((r) => `- ${r.agent}/${r.kind} (${r.status}${r.startedAt ? `, since ${r.startedAt}` : ""}): ${r.task.split("\n")[0]!.slice(0, 300)}`);
+      const recent = d.messages
+        .list(projectId)
+        .slice(-8)
+        .map((m) => `${m.role}: ${m.content.slice(0, 500)}`);
+      const env = buildLlmEnv(d.baseEnv ?? process.env, d.settings.get().llmMode, d.secrets);
+      const systemPrompt = [
+        QUICK_ANSWER_PROMPT,
+        renderStateHeader(state, project),
+        `# Running now (current time ${new Date().toISOString()})`,
+        ...(running.length ? running : ["- nothing (the orchestrator is between steps)"]),
+        "# Recent chat",
+        ...recent,
+      ].join("\n");
+      const configDir = join(d.config.dataDir, "orchestrator", "claude-config");
+      mkdirSync(configDir, { recursive: true });
+      let answer = "";
+      for await (const m of (d.quickQuery ?? this.query)({
+        prompt: text,
+        options: {
+          model: QUICK_ANSWER_MODEL,
+          maxTurns: 1,
+          tools: [],
+          settingSources: [],
+          persistSession: false,
+          systemPrompt,
+          cwd: configDir,
+          env: { ...env, CLAUDE_CONFIG_DIR: configDir, CLAUDE_AGENT_SDK_CLIENT_APP: "ac2/0.1.0" },
+        },
+      })) {
+        if (m.type === "result" && m.subtype === "success" && !m.is_error) answer = m.result;
+      }
+      if (answer.trim()) d.messages.add(projectId, "assistant", answer.trim());
+    } catch (err) {
+      d.log.warn({ projectId, err }, "quick answer failed");
+      d.messages.add(projectId, "system", "The Orchestrator is busy; it will read your message when its current step ends.");
     }
   }
 

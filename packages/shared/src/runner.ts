@@ -55,6 +55,8 @@ export const RunnerEventPayloads = {
   "proxy.request": z.object({ route: z.enum(["llm", "connect"]), target: z.string(), allowed: z.boolean(), reason: z.string().optional() }),
   "bash.command": z.object({ command: z.string() }),
   "report.retry": z.object({ error: z.string() }),
+  /** Processes the run left running, stopped by the runner before the commit. */
+  cleanup: z.object({ processes: z.array(z.object({ pid: z.number(), command: z.string() })) }),
   commit: z.object({ sha: z.string(), message: z.string() }),
   "runner.error": z.object({ message: z.string() }),
   result: RunResult,

@@ -53,6 +53,27 @@ describe("toActivityLines", () => {
     ]);
     expect(lines[3]!.detail).toBe("3 passed\nall good");
   });
+
+  it("shows one elapsed-time line for a tool call that is still running, and only while live", () => {
+    const events = [
+      ev(0, "sdk", assistant([{ type: "tool_use", id: "tu1", name: "Bash", input: { command: "pnpm test:e2e" } }])),
+      ev(1, "sdk", { type: "tool_progress", parent_tool_use_id: "tu1", tool_name: "Bash", elapsed_time_seconds: 30 }),
+      ev(2, "sdk", { type: "tool_progress", parent_tool_use_id: "tu1", tool_name: "Bash", elapsed_time_seconds: 390 }),
+    ];
+    expect(toActivityLines(events, { live: true }).map((l) => [l.kind, l.text])).toEqual([
+      ["tool", "Bash $ pnpm test:e2e"],
+      ["running", "Bash running · 6m 30s"],
+    ]);
+    expect(toActivityLines(events).map((l) => l.kind)).toEqual(["tool"]); // finished lanes: no stale timer
+    const done = [...events, ev(3, "sdk", { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu1", content: "59 failed" }] } })];
+    expect(toActivityLines(done, { live: true }).map((l) => l.kind)).toEqual(["tool", "output"]);
+  });
+
+  it("drops allowed network requests (hundreds per install) but keeps denials", () => {
+    const events = Array.from({ length: 300 }, (_, i) => ev(i, "proxy.request", { route: "connect", target: "registry.npmjs.org:443", allowed: true }));
+    events.push(ev(300, "proxy.request", { route: "connect", target: "evil.com:443", allowed: false, reason: "not allowlisted" }));
+    expect(toActivityLines(events).map((l) => l.text)).toEqual(["DENIED network evil.com:443 — not allowlisted"]);
+  });
 });
 
 /* ---------- workspace tabs ---------- */

@@ -155,6 +155,6 @@ describe("observability API", () => {
     const res = await h.app.inject({ method: "POST", url: `/api/projects/${p.id}/preview/start` });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ urls: { dev: "http://127.0.0.1:49152", start: "http://127.0.0.1:49153" } });
-    expect(h.runtime.detached[0]!.slice(0, 2)).toEqual(["setsid", "sh"]);
+    expect(h.runtime.detached[0]!.slice(0, 4)).toEqual(["setsid", "env", "AC2_PREVIEW=1", "sh"]);
   });
 });

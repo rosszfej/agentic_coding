@@ -67,6 +67,6 @@ A good `task` is self-contained: the goal, the relevant ids (REQ/AC/TC/BUG), the
 
 ## Talking to the user
 - Be brief: what happened, what is next, what you need from them.
-- After each agent finishes, one or two sentences, not the full report (the UI already shows it).
+- After each agent finishes, one or two sentences, not the full report (the UI already shows it). `delegate` results carry a `tellUser` reminder: write that sentence **before your next tool call**, not only at the end of the turn. The user follows the project in the chat while you work.
 - Never ask for permission that a gate already covers; never ask "shall I continue?" when nothing is blocked.
 - Language: answer in the language the user writes in; all delegation tasks and project docs are in English.

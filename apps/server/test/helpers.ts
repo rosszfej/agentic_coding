@@ -181,6 +181,16 @@ export class FakeOrchestratorBrain {
   calls: { prompt: string; options: Options }[] = [];
   /** Optional per-turn failure injection: throw before emitting anything. */
   failNextWith: Error | null = null;
+  /** Quick answers given while a turn ran: prompt + system prompt they saw. */
+  quickCalls: { prompt: string; systemPrompt: string; options: Options }[] = [];
+
+  quickQuery = (({ prompt, options }: { prompt: string; options: Options }) => {
+    this.quickCalls.push({ prompt, systemPrompt: String(options.systemPrompt), options });
+    async function* gen(): AsyncGenerator<SDKMessage> {
+      yield { type: "result", subtype: "success", is_error: false, result: `Quick answer to: ${prompt}` } as unknown as SDKMessage;
+    }
+    return gen() as unknown as Query;
+  }) as never;
 
   /** Uses the host's own tools for the running turn, so limits like the run budget apply. */
   constructor(private readonly host: () => OrchestratorHost) {}
@@ -246,6 +256,7 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
   const events = new EventBus();
   const projects = new ProjectService(db, settings, config.projectsDir, runtime);
   const tokens = new RunTokenRegistry();
+  const files = new ProjectFiles();
   const skillStore = new SkillStore(db, config.skillsDir);
   const agents = new AgentSettingsService(db, () => skillStore.libraryNames());
   const skills = new SkillResolver(db);
@@ -254,13 +265,12 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
     return { global: s.maxConcurrentRuns, perProject: s.maxParallelAgents };
   });
   const runs = new RunService({
-    db, projects, agents, skills, settings, secrets, runtime, events, log, tokens, queue,
+    db, projects, agents, skills, settings, secrets, runtime, events, log, tokens, queue, files,
     proxyBaseUrl: "http://host.docker.internal:4311",
     killGraceMs: 50,
   });
   const messages = new MessageService(db, events);
   const gates = new GateManager(db, projects, events);
-  const files = new ProjectFiles();
   const toolDeps = { projects, runs, gates, settings, files, events };
   // eslint-disable-next-line prefer-const
   let orchestrator: OrchestratorHost;
@@ -268,6 +278,7 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
   orchestrator = new OrchestratorHost({
     config, log, projects, messages, gates, runs, skills, agents, settings, secrets, events, toolDeps,
     query: brain.query,
+    quickQuery: brain.quickQuery,
     baseEnv: {},
   });
 

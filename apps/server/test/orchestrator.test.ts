@@ -137,6 +137,7 @@ describe("orchestrator", () => {
     h.runtime.scripts.push(async () => reportText("Fixed BUG-1."));
     h.brain.scripts.push(async ({ callTool }) => {
       results.push(await callTool("delegate", { agent: "coder", kind: "fix", task: "Fix BUG-1" }));
+      expect((results[0] as { tellUser?: string }).tellUser).toMatch(/tell the user/);
       results.push(await callTool("delegate", { agent: "coder", kind: "fix", task: "Fix BUG-2" }));
       return "Out of fix rounds.";
     });
@@ -223,7 +224,17 @@ describe("orchestrator", () => {
     expect(h.ctx.orchestrator.liveStatus(p.id)).toMatchObject({ orchestratorBusy: true, queuedMessages: 2 });
     release();
     await h.ctx.orchestrator.idle(p.id);
-    expect(h.brain.calls.map((c) => c.prompt)).toEqual(["A todo list app", "also add tags\n\nand dark mode"]);
+    // the queued messages reach the orchestrator together, marked as written during its turn …
+    const second = h.brain.calls[1]!.prompt;
+    expect(second).toContain("While you were busy");
+    expect(second.indexOf("also add tags")).toBeLessThan(second.indexOf("and dark mode"));
+    // … and the user got an immediate, tool-less answer to each one
+    expect(h.brain.quickCalls.map((c) => c.prompt)).toEqual(["also add tags", "and dark mode"]);
+    expect(h.brain.quickCalls[0]!.options.tools).toEqual([]);
+    expect(h.brain.quickCalls[0]!.options.mcpServers).toBeUndefined();
+    expect(h.brain.quickCalls[0]!.systemPrompt).toContain("# Current project state");
+    const chat = (await messages(p.id)).map((m) => `${m.role}:${m.content}`);
+    expect(chat).toEqual(expect.arrayContaining(["assistant:Quick answer to: also add tags", "assistant:Quick answer to: and dark mode"]));
   });
 
   it("Stop all: aborts the turn, closes pending approvals, sets phase stopped", async () => {

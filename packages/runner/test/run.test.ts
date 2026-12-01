@@ -38,12 +38,15 @@ function fakeQuery(steps: Step[]): RunnerDeps["query"] {
   }) as RunnerDeps["query"];
 }
 
+const reportText = (status = "done", summary = "Implemented the feature.") =>
+  "Done.\n```ac2-report\n" + JSON.stringify({ status, summary, artifacts: [] }) + "\n```";
 const report = (status = "done", summary = "Implemented the feature.") =>
   "Done.\n```ac2-report\n" + JSON.stringify({ status, summary, artifacts: ["src/app.ts"] }) + "\n```";
 
 describe("executeRun", () => {
   let cwd: string;
   let events: { type: RunnerEventType; payload: unknown }[];
+  let leftovers: { pid: number; command: string }[] = [];
   const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
   const write = (rel: string, content = "x") => {
     mkdirSync(dirname(join(cwd, rel)), { recursive: true });
@@ -84,6 +87,7 @@ describe("executeRun", () => {
         emit: (type, payload) => events.push({ type, payload }),
         signal: new AbortController().signal,
         env: {},
+        stopLeftovers: async () => leftovers,
       },
     );
 
@@ -243,6 +247,13 @@ describe("executeRun", () => {
     );
     expect(result.report).toMatchObject({ status: "failed", summary: "Invalid API key" });
     expect(events.some((e) => e.type === "report.retry")).toBe(false);
+  });
+
+  it("stops processes the run left behind and reports them", async () => {
+    leftovers = [{ pid: 42, command: "vite preview --port 4300" }];
+    await run([async () => reportText()]);
+    leftovers = [];
+    expect(events.find((e) => e.type === "cleanup")?.payload).toEqual({ processes: [{ pid: 42, command: "vite preview --port 4300" }] });
   });
 
   it("returns no commit when nothing changed", async () => {
