@@ -138,6 +138,27 @@
   .flash {
     animation: flash 240ms steps(1) 2;
   }
+  /* Speech bubble over a running sprite (DESIGN §6): light block with a one-unit tail. */
+  .speech-bubble {
+    position: relative;
+    z-index: 1;
+    flex-shrink: 0;
+    padding: 0 calc(2 * var(--px));
+    background: var(--text);
+    color: var(--bg);
+    line-height: 20px;
+    white-space: nowrap;
+    text-transform: uppercase;
+  }
+  .speech-bubble::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: calc(3 * var(--px));
+    width: var(--px);
+    height: var(--px);
+    background: var(--text);
+  }
 }
 
 @keyframes blink {

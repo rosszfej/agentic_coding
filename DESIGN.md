@@ -84,7 +84,7 @@ Usage: app-bar logo (Orchestrator, 48 px), chat avatar (48 px), agent party (84 
 | Element | Spec |
 |---|---|
 | **Stage map** | Row of blocks under the app bar: `IDEA · SPEC · TESTS · BUILD · VERIFY · DONE`, joined by 24×8 px bars. Done = `--ok` fill. Current = `--accent` fill, stepped white border, `>` prefix, one size larger. Ahead = `--line` outline, dim text. Maps from `phase` (§7). `fixing` shows on the BUILD block with the label `FIX n`. |
-| **Agent party** | Strip of the five sprites above the centre tabs, each with name and status word. Running agents get a dark cell with a 4 px `--accent` frame; parallel runs show a count (`CODER x2`). Clicking a sprite filters Activity to that agent. |
+| **Agent party** | Strip of the five sprites above the centre tabs, each with name and status word. Running agents get a dark cell with a 4 px `--accent` frame; parallel runs show a count (`CODER x2`). Clicking a sprite filters Activity to that agent. A running agent now and then says what it is doing in a **speech bubble** above its head: `--text` block, `--bg` VT323 text, 4 px tail, one or two words (≤ 13 chars, e.g. `READING`, `RUN TESTS`). Most lines come from its latest step, the rest are role chatter. The bubble is decorative (`aria-hidden`); the status word and the Activity lane carry the state. |
 | **Fix-round hearts** | One heart per allowed fix round; full (`--danger-text`) = left, empty (`--line`) = used. Always with the text `FIX ROUNDS LEFT · 3 OF 5`. Above 10 rounds show the number only. |
 | **Pixel panel** | Stepped border + hard shadow; title bar in `--text` with `--bg` Press Start 2P label. |
 | **Buttons** | Primary: `--accent` (or `--bg` on an accent card) with hard shadow. Secondary: `--text` fill, dark label. Danger: `--danger` fill with stepped white border. |
@@ -120,7 +120,8 @@ Tests use `PASS` / `FAIL` / `SKIP` with counts.
 - Running sprites act out an 8 s loop in whole-pixel steps (`steps(1)`): they bob (500 ms), stand still and look left and right, hop once, and blink now and then. Each agent starts at a different point of the loop, so neighbours do not move in step. Sprites that are not running stay still.
 - Block cursor blinks on the live log line (1 s, `steps(1)`).
 - Stage change: the new block's frame flashes twice. No transition longer than 120 ms, no easing.
-- All motion is disabled under `prefers-reduced-motion`.
+- Speech bubbles pop in and out without a transition: shown about 3 s, then quiet for 2.5–7 s.
+- All motion is disabled under `prefers-reduced-motion`, speech bubbles included.
 
 ## 10. Accessibility
 
