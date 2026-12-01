@@ -8,6 +8,8 @@ import type { DockerService } from "./docker/dockerService.js";
 import type { WorkspaceRuntime } from "./docker/workspaceRuntime.js";
 import type { EventBus } from "./events/eventBus.js";
 import type { ProjectFiles } from "./files/projectFiles.js";
+import type { GitService } from "./git/gitService.js";
+import type { PreviewService } from "./preview/previewService.js";
 import type { ConnectionTester } from "./llm/connectionTester.js";
 import type { OrchestratorHost } from "./orchestrator/orchestratorHost.js";
 import type { ProjectService } from "./projects/projectService.js";
@@ -37,6 +39,8 @@ export interface AppContext {
   messages: MessageService;
   gates: GateManager;
   files: ProjectFiles;
+  git: GitService;
+  preview: PreviewService;
   orchestrator: OrchestratorHost;
   events: EventBus;
 }

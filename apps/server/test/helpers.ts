@@ -21,6 +21,8 @@ import type { DockerService } from "../src/docker/dockerService.js";
 import type { ContainerInfo, ExecHandle, ExecResult, WorkspaceRuntime, WorkspaceTarget } from "../src/docker/workspaceRuntime.js";
 import { EventBus } from "../src/events/eventBus.js";
 import { ProjectFiles } from "../src/files/projectFiles.js";
+import { GitService } from "../src/git/gitService.js";
+import { PreviewService } from "../src/preview/previewService.js";
 import type { ConnectionTester } from "../src/llm/connectionTester.js";
 import { OrchestratorHost } from "../src/orchestrator/orchestratorHost.js";
 import { ProjectService } from "../src/projects/projectService.js";
@@ -81,7 +83,11 @@ export class InProcessRuntime implements WorkspaceRuntime {
 
   async ensureRunning(target: WorkspaceTarget): Promise<ContainerInfo> {
     if (this.failEnsure) throw this.failEnsure;
-    return { containerId: `fake-${target.projectId}`, previewPort: 49152 };
+    return { containerId: `fake-${target.projectId}`, previewPort: 49152, ports: { "5173": 49152, "3000": 49153 } };
+  }
+
+  async inspect(target: WorkspaceTarget) {
+    return { containerId: `fake-${target.projectId}`, previewPort: 49152, ports: { "5173": 49152, "3000": 49153 }, running: true };
   }
 
   /** Test-only stand-in for `docker exec`: runs the command on the host in the project folder. */
@@ -137,6 +143,11 @@ export class InProcessRuntime implements WorkspaceRuntime {
       (err: unknown) => (stderr.end(String(err)), stdout.end(), 1),
     );
     return { stdout, stderr, done };
+  }
+
+  detached: string[][] = [];
+  async execDetached(_target: WorkspaceTarget, argv: string[]): Promise<void> {
+    this.detached.push(argv);
   }
 
   async signalRun(_target: WorkspaceTarget, runId: string): Promise<void> {
@@ -267,6 +278,8 @@ export async function createHarness(opts: { webDist?: string } = {}): Promise<Te
     messages,
     gates,
     files,
+    git: new GitService(runtime),
+    preview: new PreviewService(runtime),
     orchestrator,
     events,
   };

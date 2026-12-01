@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Approval, ChatDelta, ChatMessage, Project, ProjectLiveStatus, Run, type ServerEvent } from "@ac2/shared";
+import { Approval, ChatDelta, ChatMessage, Project, ProjectLiveStatus, Run, RunEvent, type ServerEvent } from "@ac2/shared";
+import { z } from "zod";
 import { liveSocket } from "../../lib/ws";
 import { projectKeys } from "./api";
 
@@ -54,6 +55,19 @@ export function useProjectLive(projectId: string): { streaming: string } {
           void qc.invalidateQueries({ queryKey: projectKeys.all, exact: true });
           return;
         }
+        case "run.event": {
+          const ev = RunEvent.extend({ runId: z.string() }).safeParse(e.payload);
+          if (!ev.success) return;
+          const { runId, ...event } = ev.data;
+          // Append only if the lane's history is loaded; otherwise it is fetched in full when opened.
+          qc.setQueryData<RunEvent[]>(projectKeys.runEvents(runId), (old) =>
+            old && !old.some((x) => x.seq === event.seq) ? [...old, event] : old,
+          );
+          return;
+        }
+        case "files.changed":
+          void qc.invalidateQueries({ queryKey: projectKeys.content(projectId) });
+          return;
         case "phase.changed": {
           const p = Project.safeParse(e.payload);
           if (p.success) qc.setQueryData(projectKeys.project(projectId), p.data);

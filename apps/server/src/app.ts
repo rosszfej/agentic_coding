@@ -4,6 +4,7 @@ import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AppContext } from "./context.js";
 import { registerErrorHandler, sendNotFound } from "./http/errors.js";
+import { observabilityRoutes } from "./http/routes/observability.js";
 import { projectRoutes } from "./http/routes/projects.js";
 import { settingsRoutes } from "./http/routes/settings.js";
 import { systemRoutes } from "./http/routes/system.js";
@@ -29,7 +30,8 @@ export async function buildApp(ctx: AppContext, opts: BuildAppOptions = {}): Pro
       await api.register(systemRoutes(ctx));
       await api.register(settingsRoutes(ctx));
       await api.register(projectRoutes(ctx));
-      // M3+: messages, approvals, fix-rounds, files, git, preview, skills, agents
+      await api.register(observabilityRoutes(ctx));
+      // M5: skills, agents
     },
     { prefix: "/api" },
   );

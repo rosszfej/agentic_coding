@@ -151,3 +151,36 @@
     transition: none !important;
   }
 }
+
+/* Rendered project docs (DESIGN §3): VT323 headings, plain monospace 14px body. */
+@layer components {
+  .doc {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--text);
+  }
+  .doc h1,
+  .doc h2,
+  .doc h3,
+  .doc h4 {
+    font-family: var(--font-body);
+    color: var(--accent);
+    line-height: 1.1;
+    margin: 1.2em 0 0.4em;
+  }
+  .doc h1 { font-size: 32px; }
+  .doc h2 { font-size: 28px; }
+  .doc h3 { font-size: 24px; }
+  .doc h4 { font-size: 20px; }
+  .doc p, .doc ul, .doc ol, .doc table, .doc pre { margin: 0.6em 0; }
+  .doc ul { list-style: square; padding-left: 1.5em; }
+  .doc ol { list-style: decimal; padding-left: 1.5em; }
+  .doc code { background: var(--bg); padding: 0 4px; }
+  .doc pre { background: var(--bg); padding: 8px; overflow-x: auto; }
+  .doc pre code { padding: 0; }
+  .doc table { border-collapse: collapse; }
+  .doc th, .doc td { border: 2px solid var(--line); padding: 4px 8px; text-align: left; }
+  .doc a { color: var(--accent); text-decoration: underline; }
+  .doc del { color: var(--line); }
+}

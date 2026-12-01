@@ -25,7 +25,10 @@ export interface ExecResult {
 
 export interface ContainerInfo {
   containerId: string;
+  /** Host port of the dev server (container 5173), kept on the project row. */
   previewPort: number | null;
+  /** Container port → published host port on 127.0.0.1. */
+  ports: Record<string, number>;
 }
 
 /**
@@ -34,10 +37,14 @@ export interface ContainerInfo {
  */
 export interface WorkspaceRuntime {
   ensureRunning(target: WorkspaceTarget): Promise<ContainerInfo>;
+  /** Current state without starting anything; null if the container does not exist. */
+  inspect(target: WorkspaceTarget): Promise<(ContainerInfo & { running: boolean }) | null>;
   /** Runs ac2-runner for one run; `env` must hold only what the run needs (never a real credential). */
   execRunner(target: WorkspaceTarget, runId: string, stdin: string, env: Record<string, string>): Promise<ExecHandle>;
   /** Short command inside the container (e.g. git), output collected. */
   exec(target: WorkspaceTarget, argv: string[]): Promise<ExecResult>;
+  /** Starts a long-lived command (e.g. the preview dev server) and returns immediately. */
+  execDetached(target: WorkspaceTarget, argv: string[]): Promise<void>;
   /** Sends a signal to the runner process of `runId` (and its children). */
   signalRun(target: WorkspaceTarget, runId: string, signal: "TERM" | "KILL"): Promise<void>;
   remove(projectId: string): Promise<void>;
@@ -108,8 +115,19 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
       info = await container.inspect();
       this.log.info({ projectId: target.projectId }, "workspace container started");
     }
-    const port = info.NetworkSettings.Ports?.["5173/tcp"]?.[0]?.HostPort;
-    return { containerId: info.Id, previewPort: port ? Number(port) : null };
+    return portsOf(info);
+  }
+
+  async inspect(target: WorkspaceTarget): Promise<(ContainerInfo & { running: boolean }) | null> {
+    const info = await this.docker
+      .getContainer(containerName(target.projectId))
+      .inspect()
+      .catch((err: { statusCode?: number }) => {
+        if (err.statusCode === 404) return null;
+        throw err;
+      });
+    if (!info) return null;
+    return { ...portsOf(info), running: info.State.Running };
   }
 
   private async create(target: WorkspaceTarget): Promise<void> {
@@ -185,6 +203,13 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
     return { exitCode: ExitCode ?? null, stdout: Buffer.concat(chunks.out).toString("utf8"), stderr: Buffer.concat(chunks.err).toString("utf8") };
   }
 
+  async execDetached(target: WorkspaceTarget, argv: string[]): Promise<void> {
+    const container = this.docker.getContainer(containerName(target.projectId));
+    const exec = await container.exec({ Cmd: argv, User: EXEC_USER, WorkingDir: "/workspace" });
+    await exec.start({ Detach: true });
+    this.lastActivity.set(target.projectId, Date.now());
+  }
+
   async execRunner(target: WorkspaceTarget, runId: string, stdin: string, env: Record<string, string>): Promise<ExecHandle> {
     const container = this.docker.getContainer(containerName(target.projectId));
     const exec = await container.exec({
@@ -254,4 +279,13 @@ export class DockerWorkspaceRuntime implements WorkspaceRuntime {
     if (stopped.length) this.log.info({ projects: stopped }, "stopped idle workspace containers");
     return stopped;
   }
+}
+
+function portsOf(info: Docker.ContainerInspectInfo): ContainerInfo {
+  const ports: Record<string, number> = {};
+  for (const p of PREVIEW_PORTS) {
+    const host = info.NetworkSettings.Ports?.[p]?.[0]?.HostPort;
+    if (host) ports[p.split("/")[0]!] = Number(host);
+  }
+  return { containerId: info.Id, previewPort: ports["5173"] ?? null, ports };
 }

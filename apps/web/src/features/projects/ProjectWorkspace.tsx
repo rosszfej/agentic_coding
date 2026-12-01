@@ -1,8 +1,11 @@
+import { useState } from "react";
 import { useParams } from "react-router";
+import type { SubAgentId } from "@ac2/shared";
 import { StageMap } from "../../components/pixel/StageMap";
-import { Section, Status } from "../../components/ui";
+import { Status } from "../../components/ui";
 import { AgentParty } from "./AgentParty";
 import { useApprovals, useLiveStatus, useMessages, useProject, useRuns } from "./api";
+import { CenterTabs } from "./CenterTabs";
 import { ChatPanel } from "./ChatPanel";
 import { StatusPanel } from "./StatusPanel";
 import { useProjectLive } from "./useProjectLive";
@@ -16,6 +19,7 @@ export function ProjectWorkspace() {
   const runs = useRuns(projectId);
   const live = useLiveStatus(projectId);
   const { streaming } = useProjectLive(projectId);
+  const [agentFilter, setAgentFilter] = useState<SubAgentId | null>(null);
 
   if (project.isPending) return <Status tone="neutral">Loading project…</Status>;
   if (project.error) return <Status tone="error">Could not load project: {project.error.message}</Status>;
@@ -38,10 +42,8 @@ export function ProjectWorkspace() {
           busy={live.data?.orchestratorBusy ?? false}
         />
         <div className="flex flex-col gap-4">
-          <AgentParty runs={runList} live={live.data} />
-          <Section title="Activity" tone="void" className="flex-1">
-            <p className="text-text-dim">Live activity lanes, docs, files, tests and preview arrive in M4.</p>
-          </Section>
+          <AgentParty runs={runList} live={live.data} filter={agentFilter} onFilter={setAgentFilter} />
+          <CenterTabs projectId={p.id} runs={runList} agentFilter={agentFilter} />
         </div>
         <StatusPanel project={p} live={live.data} />
       </div>

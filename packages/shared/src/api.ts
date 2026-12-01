@@ -224,3 +224,54 @@ export const ProjectState = z.object({
   pendingApprovals: z.array(z.object({ id: z.string(), gate: GateId })),
 });
 export type ProjectState = z.infer<typeof ProjectState>;
+
+/* ---------- Observability (M4) ---------- */
+
+export const FileEntry = z.object({ path: z.string(), type: z.enum(["file", "dir"]), size: z.number().int().optional() });
+export type FileEntry = z.infer<typeof FileEntry>;
+export const FileList = z.object({ entries: z.array(FileEntry), truncated: z.boolean() });
+export type FileList = z.infer<typeof FileList>;
+export const FileContent = z.object({ path: z.string(), content: z.string(), size: z.number().int(), truncated: z.boolean() });
+export type FileContent = z.infer<typeof FileContent>;
+
+export const GitCommit = z.object({ sha: z.string(), author: z.string(), date: z.string(), subject: z.string() });
+export type GitCommit = z.infer<typeof GitCommit>;
+export const GitCommitDetail = GitCommit.extend({
+  files: z.array(z.object({ status: z.string(), path: z.string() })),
+});
+export type GitCommitDetail = z.infer<typeof GitCommitDetail>;
+/** One file of a commit, before and after (for the diff view). */
+export const GitFileDiff = z.object({ path: z.string(), original: z.string(), modified: z.string() });
+export type GitFileDiff = z.infer<typeof GitFileDiff>;
+
+export const PreviewStatus = z.object({
+  running: z.boolean(),
+  /** Host URLs of the published container ports (dev server on 5173, `pnpm start` on 3000). */
+  urls: z.object({ dev: z.string().nullable(), start: z.string().nullable() }),
+  logTail: z.array(z.string()),
+});
+export type PreviewStatus = z.infer<typeof PreviewStatus>;
+
+/** REQ → AC → TC → result, parsed from docs/SPEC.md, docs/TEST_PLAN.md and the latest report. */
+export const TestCaseStatus = z.enum(["passed", "failed", "not_run"]);
+export type TestCaseStatus = z.infer<typeof TestCaseStatus>;
+export const Traceability = z.object({
+  requirements: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      removed: z.boolean(),
+      criteria: z.array(
+        z.object({
+          id: z.string(),
+          text: z.string(),
+          tests: z.array(z.object({ id: z.string(), status: TestCaseStatus })),
+        }),
+      ),
+    }),
+  ),
+  /** Report the statuses come from (e.g. docs/reports/test-run-3.json), or null if none yet. */
+  report: z.string().nullable(),
+  docs: z.object({ spec: z.boolean(), testPlan: z.boolean() }),
+});
+export type Traceability = z.infer<typeof Traceability>;

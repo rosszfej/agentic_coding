@@ -13,6 +13,8 @@ import { WorkspaceImageBuilder } from "./docker/imageBuilder.js";
 import { DockerWorkspaceRuntime } from "./docker/workspaceRuntime.js";
 import { EventBus } from "./events/eventBus.js";
 import { ProjectFiles } from "./files/projectFiles.js";
+import { GitService } from "./git/gitService.js";
+import { PreviewService } from "./preview/previewService.js";
 import { SdkConnectionTester } from "./llm/connectionTester.js";
 import { OrchestratorHost } from "./orchestrator/orchestratorHost.js";
 import { Ac2Proxy, type ProxyEvent } from "./proxy/ac2Proxy.js";
@@ -92,6 +94,8 @@ export function bootstrap(config: Config, log: FastifyBaseLogger = pino({ level:
     messages,
     gates,
     files,
+    git: new GitService(runtime),
+    preview: new PreviewService(runtime),
     orchestrator,
     events,
   };
